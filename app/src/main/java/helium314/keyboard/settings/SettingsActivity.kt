@@ -78,21 +78,26 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
         val ctx: Context = this
         val cvDeferred = lifecycleScope.async(Dispatchers.Default) { ComposeView(context = ctx) }
         val jobs = mutableListOf(
-            lifecycleScope.launch(Dispatchers.Default) { settingsContainer = SettingsContainer(ctx) },
+            lifecycleScope.launch(Dispatchers.Default) { runCatching { settingsContainer = SettingsContainer(ctx) }.onFailure { helium314.keyboard.latin.CrashCatcher.log(ctx, "SettingsContainer", it) } },
             lifecycleScope.launch(Dispatchers.Default) {
-                if (Settings.getValues() != null) return@launch
-                val inputAttributes = InputAttributes(EditorInfo(), false, packageName)
-                Settings.getInstance().loadSettings(ctx, resources.configuration.locale(), inputAttributes)
+                runCatching {
+                    if (Settings.getValues() == null) {
+                        val inputAttributes = InputAttributes(EditorInfo(), false, packageName)
+                        Settings.getInstance().loadSettings(ctx, resources.configuration.locale(), inputAttributes)
+                    }
+                }.onFailure { helium314.keyboard.latin.CrashCatcher.log(ctx, "loadSettings", it) }
             },
             lifecycleScope.launch(Dispatchers.Default) { setContentView(cvDeferred.await()) },
-            lifecycleScope.launch(Dispatchers.IO) { cleanUnusedMainDicts(ctx) },
+            lifecycleScope.launch(Dispatchers.IO) { runCatching { cleanUnusedMainDicts(ctx) }.onFailure { helium314.keyboard.latin.CrashCatcher.log(ctx, "cleanUnusedMainDicts", it) } },
             lifecycleScope.launch(Dispatchers.IO) {
-                crashReportFiles.value = findCrashReports(!BuildConfig.DEBUG && !DebugFlags.DEBUG_ENABLED)
+                crashReportFiles.value = runCatching { findCrashReports(!BuildConfig.DEBUG && !DebugFlags.DEBUG_ENABLED) }.getOrDefault(emptyList())
             }
         )
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-        if (!UncachedInputMethodManagerUtils.isThisImeCurrent(this, imm))
-            jobs.add(lifecycleScope.launch(Dispatchers.Default) { KeyboardIconsSet.instance.loadIcons(ctx) }) // otherwise we may crash when displaying toolbar keys
+        jobs.add(lifecycleScope.launch(Dispatchers.Default) {
+            runCatching { KeyboardIconsSet.instance.loadIcons(ctx) }
+                .onFailure { helium314.keyboard.latin.CrashCatcher.log(ctx, "loadIcons", it) }
+        }) // always: settings process may not have IME-loaded icons; missing icons crash toolbar preview
 
         val spellchecker = intent?.getBooleanExtra("spellchecker", false) ?: false
 

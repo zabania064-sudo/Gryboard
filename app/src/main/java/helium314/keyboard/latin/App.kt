@@ -14,6 +14,8 @@ import helium314.keyboard.latin.utils.LayoutUtilsCustom
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.latin.utils.ToolbarKey
+import helium314.keyboard.latin.utils.addPinnedKey
 import helium314.keyboard.latin.utils.upgradeToolbarPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +42,17 @@ class App : Application() {
             scope.launch { FoldableUtils.init(ctx) },
             scope.launch { Settings.init(ctx) },
             // upgrade toolbar on every debug apk start because we may work on adding a new toolbar key
-            scope.launch { if (BuildConfig.DEBUG) upgradeToolbarPrefs(prefs()) },
+            scope.launch {
+                upgradeToolbarPrefs(prefs())
+                // Gryboard 0.1.3 one-time: pin emoji + voice for existing installs
+                val p = prefs()
+                if (!p.getBoolean("gryboard_toolbar_migration_013", false)) {
+                    addPinnedKey(p, ToolbarKey.EMOJI); addPinnedKey(p, ToolbarKey.VOICE)
+                    // curated toolbar order (emoji/voice/clipboard/settings primary, rest overflow)
+                    p.edit().putString(Settings.PREF_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultToolbarPref).apply()
+                    p.edit().putBoolean("gryboard_toolbar_migration_013", true).apply()
+                }
+            },
             scope.launch { transferOldPinnedClips(ctx) }, // todo: remove in a few months, maybe end 2026
             scope.launch { Defaults.initDynamicDefaults(ctx) }
         )
