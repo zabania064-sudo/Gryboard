@@ -20,6 +20,7 @@ import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Colors
 import helium314.keyboard.latin.common.DefaultColors
 import helium314.keyboard.latin.common.DynamicColors
+import helium314.keyboard.latin.common.OpacityColors
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.ResourceUtils
@@ -147,7 +148,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         private fun getThemeColors(themeName: String, themeStyle: String, context: Context, prefs: SharedPreferences, isNight: Boolean): Colors {
             val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
             val backgroundImage = Settings.readUserBackgroundImage(context, isNight)
-            return when (themeName) {
+            val baseColors = when (themeName) {
                 THEME_DYNAMIC -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) DynamicColors(context, themeStyle, hasBorders, backgroundImage)
                     else getThemeColors(THEME_LIGHT, themeStyle, context, prefs, isNight)
@@ -346,6 +347,9 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     }
                 }
             }
+            val bgAlpha = (prefs.getFloat(Settings.PREF_BACKGROUND_OPACITY, Defaults.PREF_BACKGROUND_OPACITY).coerceIn(0.1f, 1f) * 255).toInt()
+            val keyAlpha = (prefs.getFloat(Settings.PREF_KEY_OPACITY, Defaults.PREF_KEY_OPACITY).coerceIn(0.1f, 1f) * 255).toInt()
+            return if (bgAlpha >= 255 && keyAlpha >= 255) baseColors else OpacityColors(baseColors, bgAlpha, keyAlpha)
         }
 
         fun readUserColorTheme(themeStyle: String, hasBorders: Boolean, colorSettings: List<ColorSetting>, context: Context, isNight: Boolean, backgroundImage: Drawable?): Colors {

@@ -52,6 +52,16 @@ class App : Application() {
                     p.edit().putString(Settings.PREF_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultToolbarPref).apply()
                     p.edit().putBoolean("gryboard_toolbar_migration_013", true).apply()
                 }
+                // Gryboard 0.2.0 one-time: SwiftKey-style number row + key popup preview
+                if (!p.getBoolean("gryboard_customization_migration_020", false)) {
+                    p.edit()
+                        .putString(Settings.PREF_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultToolbarPref)
+                        .putString(Settings.PREF_PINNED_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultPinnedToolbarPref)
+                        .putBoolean(Settings.PREF_SHOW_NUMBER_ROW, true)
+                        .putBoolean(Settings.PREF_POPUP_ON, true)
+                        .putBoolean("gryboard_customization_migration_020", true)
+                        .apply()
+                }
             },
             scope.launch { transferOldPinnedClips(ctx) }, // todo: remove in a few months, maybe end 2026
             scope.launch { Defaults.initDynamicDefaults(ctx) }

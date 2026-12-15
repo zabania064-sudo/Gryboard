@@ -131,7 +131,8 @@ enum class ToolbarMode {
 val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java)) { it.toString().lowercase(Locale.US) }
 
 val defaultToolbarPref by lazy {
-    val default = listOf(EMOJI, VOICE, CLIPBOARD, SETTINGS, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT)
+    // Gryboard v0.2.0 calm toolbar: 4 visible tools, everything else overflow (enable in Rich input)
+    val default = listOf(EMOJI, CLIPBOARD, VOICE, SETTINGS)
     val others = entries.filterNot { it in default || it == CLOSE_HISTORY }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }

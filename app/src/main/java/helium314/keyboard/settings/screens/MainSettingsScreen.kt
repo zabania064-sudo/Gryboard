@@ -2,6 +2,14 @@
 package helium314.keyboard.settings.screens
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -46,10 +54,11 @@ fun MainSettingsScreen(
 ) {
     SearchSettingsScreen(
         onClickBack = onClickBack,
-        title = stringResource(R.string.ime_settings),
+        title = "Gryboard settings",
         settings = emptyList(),
     ) {
         val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
+        var tryOut by rememberSaveable { mutableStateOf("") }
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { innerPadding ->
             Column(
                 Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
@@ -61,17 +70,26 @@ fun MainSettingsScreen(
                     icon = R.drawable.ic_settings_languages
                 ) { NextScreenIcon() }
                 Preference(
-                    name = stringResource(R.string.settings_screen_preferences),
-                    onClick = onClickPreferences,
-                    icon = R.drawable.ic_settings_preferences
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_appearance),
+                    name = "Themes",
+                    description = "Colors, background image crop, opacity, key size",
                     onClick = onClickAppearance,
                     icon = R.drawable.ic_settings_appearance
                 ) { NextScreenIcon() }
                 Preference(
-                    name = stringResource(R.string.settings_screen_toolbar),
+                    name = "Typing",
+                    description = "Popup preview, haptics, sound, gestures, number row",
+                    onClick = onClickPreferences,
+                    icon = R.drawable.ic_settings_preferences
+                ) { NextScreenIcon() }
+                Preference(
+                    name = "Emoji",
+                    description = "Emoji font, size, skin tone (in Themes)",
+                    onClick = onClickAppearance,
+                    icon = R.drawable.ic_settings_appearance
+                ) { NextScreenIcon() }
+                Preference(
+                    name = "Rich input",
+                    description = "Toolbar tools: emoji, voice, clipboard, settings",
                     onClick = onClickToolbar,
                     icon = R.drawable.ic_settings_toolbar
                 ) { NextScreenIcon() }
@@ -113,6 +131,12 @@ fun MainSettingsScreen(
                     onClick = onClickAbout,
                     icon = R.drawable.ic_settings_about
                 ) { NextScreenIcon() }
+                OutlinedTextField(
+                    value = tryOut,
+                    onValueChange = { tryOut = it },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    label = { Text("Try out your setup") },
+                )
             }
         }
     }

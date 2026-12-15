@@ -621,6 +621,42 @@ private fun activatedStateList(activated: Int, normal: Int): ColorStateList {
     return ColorStateList(states, intArrayOf(activated, normal))
 }
 
+
+/** Gryboard v0.2.0: background-image + key translucency over any theme. */
+class OpacityColors(
+    private val delegate: Colors,
+    private val backgroundAlpha: Int,
+    private val keyAlpha: Int,
+) : Colors {
+    override val themeStyle: String get() = delegate.themeStyle
+    override val hasKeyBorders: Boolean get() = delegate.hasKeyBorders
+    override fun haveColorsChanged(context: Context) = delegate.haveColorsChanged(context)
+    private fun isKey(color: ColorType) = color in setOf(
+        ColorType.KEY_BACKGROUND, ColorType.FUNCTIONAL_KEY_BACKGROUND,
+        ColorType.SPACE_BAR_BACKGROUND, ColorType.CLIPBOARD_SUGGESTION_BACKGROUND)
+    override fun get(color: ColorType): Int {
+        val c = delegate.get(color)
+        return if (isKey(color)) ColorUtils.setAlphaComponent(c, keyAlpha) else c
+    }
+    override fun setColor(drawable: Drawable, color: ColorType) {
+        delegate.setColor(drawable, color)
+        if (isKey(color)) drawable.alpha = keyAlpha
+    }
+    override fun setColor(view: ImageView, color: ColorType) = delegate.setColor(view, color)
+    override fun setBackground(view: View, color: ColorType) {
+        delegate.setBackground(view, color)
+        when {
+            color == ColorType.MAIN_BACKGROUND -> view.background?.alpha = backgroundAlpha
+            isKey(color) -> view.background?.alpha = keyAlpha
+        }
+    }
+    override fun selectAndColorDrawable(attr: TypedArray, color: ColorType): Drawable {
+        val d = delegate.selectAndColorDrawable(attr, color)
+        if (isKey(color)) d.alpha = keyAlpha
+        return d
+    }
+}
+
 enum class ColorType {
     ACTION_KEY_ICON,
     ACTION_KEY_BACKGROUND,

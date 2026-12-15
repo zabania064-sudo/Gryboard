@@ -70,6 +70,8 @@ fun AppearanceScreen(
         Settings.PREF_NAVBAR_COLOR,
         SettingsWithoutKey.BACKGROUND_IMAGE,
         SettingsWithoutKey.BACKGROUND_IMAGE_LANDSCAPE,
+        Settings.PREF_BACKGROUND_OPACITY,
+        Settings.PREF_KEY_OPACITY,
         R.string.settings_category_miscellaneous,
         Settings.PREF_ENABLE_SPLIT_KEYBOARD,
         if (prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_LANDSCAPE, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
@@ -210,6 +212,19 @@ fun createAppearanceSettings(context: Context) = listOf(
         R.string.customize_background_image_landscape, R.string.summary_customize_background_image_landscape)
     {
         BackgroundImagePref(it, true)
+    },
+    Setting(context, Settings.PREF_BACKGROUND_OPACITY, R.string.gryboard_background_opacity) { setting ->
+        SliderPreference(name = setting.title, key = setting.key, default = Defaults.PREF_BACKGROUND_OPACITY,
+            range = 0.1f..1f, description = { "${(100 * it).toInt()}%" }) {
+            Settings.clearCachedBackgroundImages()
+            KeyboardSwitcher.getInstance().setThemeNeedsReload()
+        }
+    },
+    Setting(context, Settings.PREF_KEY_OPACITY, R.string.gryboard_key_opacity) { setting ->
+        SliderPreference(name = setting.title, key = setting.key, default = Defaults.PREF_KEY_OPACITY,
+            range = 0.1f..1f, description = { "${(100 * it).toInt()}%" }) {
+            KeyboardSwitcher.getInstance().setThemeNeedsReload()
+        }
     },
     Setting(context, Settings.PREF_ENABLE_SPLIT_KEYBOARD, R.string.enable_split_keyboard) {
         var show by remember { mutableStateOf(false) }
