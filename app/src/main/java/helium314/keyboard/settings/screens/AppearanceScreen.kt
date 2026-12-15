@@ -72,6 +72,7 @@ fun AppearanceScreen(
         SettingsWithoutKey.BACKGROUND_IMAGE_LANDSCAPE,
         Settings.PREF_BACKGROUND_OPACITY,
         Settings.PREF_KEY_OPACITY,
+        SettingsWithoutKey.RESET_APPEARANCE,
         R.string.settings_category_miscellaneous,
         Settings.PREF_ENABLE_SPLIT_KEYBOARD,
         if (prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_LANDSCAPE, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
@@ -224,6 +225,41 @@ fun createAppearanceSettings(context: Context) = listOf(
         SliderPreference(name = setting.title, key = setting.key, default = Defaults.PREF_KEY_OPACITY,
             range = 0.1f..1f, description = { "${(100 * it).toInt()}%" }) {
             KeyboardSwitcher.getInstance().setThemeNeedsReload()
+        }
+    },
+
+    Setting(context, SettingsWithoutKey.RESET_APPEARANCE, R.string.gryboard_reset_appearance, R.string.gryboard_reset_appearance_summary) { setting ->
+        val ctx = LocalContext.current
+        var show by remember { mutableStateOf(false) }
+        Preference(name = setting.title, description = setting.description, onClick = { show = true })
+        if (show) {
+            ThreeButtonAlertDialog(
+                onDismissRequest = { show = false },
+                onConfirmed = {
+                    val prefs = ctx.prefs()
+                    val editor = prefs.edit()
+                        .putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_MATERIAL)
+                        .putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
+                        .putFloat(Settings.PREF_BACKGROUND_OPACITY, 1f)
+                        .putFloat(Settings.PREF_KEY_OPACITY, 0.72f)
+                        .putString(Settings.PREF_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultToolbarPref)
+                        .putString(Settings.PREF_PINNED_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultPinnedToolbarPref)
+                        .putBoolean(Settings.PREF_SHOW_NUMBER_ROW, true)
+                        .putBoolean(Settings.PREF_POPUP_ON, true)
+                    // visual scale prefs back to defaults; background/clipboard/dictionary/harness untouched
+                    prefs.all.keys.filter { it.startsWith(Settings.PREF_KEY_GAP_SCALE_PREFIX) ||
+                        it.startsWith(Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX) ||
+                        it.startsWith(Settings.PREF_BOTTOM_ROW_SCALE_PREFIX) ||
+                        it.startsWith(Settings.PREF_SIDE_PADDING_SCALE_PREFIX) }
+                        .forEach { editor.remove(it) }
+                    editor.apply()
+                    Settings.clearCachedBackgroundImages()
+                    KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                    show = false
+                },
+                confirmButtonText = stringResource(R.string.gryboard_reset_appearance),
+                content = { androidx.compose.material3.Text(stringResource(R.string.gryboard_reset_appearance_summary)) }
+            )
         }
     },
     Setting(context, Settings.PREF_ENABLE_SPLIT_KEYBOARD, R.string.enable_split_keyboard) {

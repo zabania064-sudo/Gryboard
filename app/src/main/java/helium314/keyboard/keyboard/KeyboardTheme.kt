@@ -148,7 +148,21 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         private fun getThemeColors(themeName: String, themeStyle: String, context: Context, prefs: SharedPreferences, isNight: Boolean): Colors {
             val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
             val backgroundImage = Settings.readUserBackgroundImage(context, isNight)
-            val baseColors = when (themeName) {
+            // Gryboard system (any background: light/dark/busy/plain): SwiftKey-style
+            // light translucent keys + dark text + bordered definition stay readable
+            // regardless of art; night/black theme must not make black slabs over image
+            val baseColors = if (backgroundImage != null) DefaultColors(
+                themeStyle, hasBorders,
+                "#aeaeb2".toColorInt(), // accent / enter, mid gray reads on light and dark art
+                "#000000".toColorInt(), // background (covered by image)
+                "#ececee".toColorInt(), // keys: light gray-white, key opacity makes translucent
+                "#bdbdc2".toColorInt(), // functional: darker translucent, distinct on any art
+                "#ececee".toColorInt(), // spacebar
+                "#111111".toColorInt(), // key text dark, readable
+                "#48484a".toColorInt(), // hint text
+                suggestionText = "#ffffff".toColorInt(),
+                keyboardBackground = backgroundImage
+            ) else when (themeName) {
                 THEME_DYNAMIC -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) DynamicColors(context, themeStyle, hasBorders, backgroundImage)
                     else getThemeColors(THEME_LIGHT, themeStyle, context, prefs, isNight)

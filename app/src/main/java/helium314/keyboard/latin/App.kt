@@ -63,6 +63,18 @@ class App : Application() {
                         .putBoolean("gryboard_parity_migration_022", true)
                         .apply()
                 }
+
+                // Gryboard 0.2.3 one-time: undo 0.2.2 Rounded-style clobber (dark opaque pill keys
+                // hiding background). Restore Material bordered style; never touch user opacity.
+                if (!p.getBoolean("gryboard_gapfix_migration_023", false)) {
+                    val e = p.edit()
+                    if (p.getString(Settings.PREF_THEME_STYLE, null) == helium314.keyboard.keyboard.KeyboardTheme.STYLE_ROUNDED)
+                        e.putString(Settings.PREF_THEME_STYLE, helium314.keyboard.keyboard.KeyboardTheme.STYLE_MATERIAL)
+                    e.putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
+                    if (!p.contains(Settings.PREF_KEY_OPACITY))
+                        e.putFloat(Settings.PREF_KEY_OPACITY, 0.72f)
+                    e.putBoolean("gryboard_gapfix_migration_023", true).apply()
+                }
                 // Gryboard 0.2.0 one-time: SwiftKey-style number row + key popup preview
                 if (!p.getBoolean("gryboard_customization_migration_020", false)) {
                     p.edit()

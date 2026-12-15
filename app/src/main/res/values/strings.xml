@@ -571,6 +571,8 @@ language, hence "No language". -->
     <string name="customize_background_image">Set background image</string>
     <string name="gryboard_background_opacity">Background opacity</string>
     <string name="gryboard_key_opacity">Key opacity</string>
+    <string name="gryboard_reset_appearance">Reset appearance to Gryboard defaults</string>
+    <string name="gryboard_reset_appearance_summary">Gaps, radius style, opacity, toolbar, number row, popup. Background image, clipboard, dictionary and harness stay untouched.</string>
     <string name="gryboard_gestures_category">Gestures</string>
     <string name="gryboard_feedback_category">Key press feedback</string>
     <string name="gryboard_harness">Myu harness</string>
