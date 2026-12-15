@@ -1055,6 +1055,14 @@ public class LatinIME extends InputMethodService implements
     }
 
     @Override
+    public void onStickerContent(
+            @NonNull final androidx.core.view.inputmethod.InputContentInfoCompat content) {
+        // commitContent rich content if the app accepts the mime type,
+        // clipboard paste fallback otherwise (KeyboardActionListenerImpl.onContent)
+        mKeyboardActionListener.onContent(content);
+    }
+
+    @Override
     public void onDisplayCompletions(final CompletionInfo[] applicationSpecifiedCompletions) {
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "Received completions:");

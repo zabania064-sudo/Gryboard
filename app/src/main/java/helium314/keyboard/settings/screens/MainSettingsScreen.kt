@@ -43,6 +43,7 @@ fun MainSettingsScreen(
     onClickTextCorrection: () -> Unit,
     onClickPreferences: () -> Unit,
     onClickToolbar: () -> Unit,
+    onClickStickers: () -> Unit = {},
     onClickGestureTyping: () -> Unit,
     onClickDataGathering: () -> Unit,
     onClickAdvanced: () -> Unit,
@@ -83,13 +84,13 @@ fun MainSettingsScreen(
                 ) { NextScreenIcon() }
                 Preference(
                     name = "Emoji",
-                    description = "Emoji font, size, skin tone (in Themes)",
-                    onClick = onClickAppearance,
+                    description = "Custom emoji & stickers: packs, :shortcodes:, import GIFs",
+                    onClick = onClickStickers,
                     icon = R.drawable.ic_settings_appearance
                 ) { NextScreenIcon() }
                 Preference(
                     name = "Rich input",
-                    description = "Toolbar tools: emoji, voice, clipboard, settings",
+                    description = "Toolbar tools + custom stickers (chevron, then Stickers)",
                     onClick = onClickToolbar,
                     icon = R.drawable.ic_settings_toolbar
                 ) { NextScreenIcon() }
@@ -148,7 +149,7 @@ private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

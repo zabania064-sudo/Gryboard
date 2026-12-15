@@ -38,6 +38,7 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.StickerStore
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Colors
 import helium314.keyboard.latin.common.Constants
@@ -81,6 +82,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         fun removeSuggestion(word: String?)
         fun removeExternalSuggestions()
         fun onSwipeDownOnToolbar()
+        fun onStickerContent(content: androidx.core.view.inputmethod.InputContentInfoCompat)
     }
 
     private val moreSuggestionsContainer: View
@@ -138,9 +140,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         // expand key
         // weird way of setting size (default is config_suggestions_strip_edge_key_width)
         // but better not change it or people will complain
-        val toolbarHeight = min(toolbarExpandKey.layoutParams.height, resources.getDimension(R.dimen.config_suggestions_strip_height).toInt())
-        toolbarExpandKey.layoutParams.height = toolbarHeight
-        toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
+        // Gryboard v0.2.5 root fix: layoutParams.height is MATCH_PARENT (-1);
+        // min(-1, stripHeight) made chevron width MATCH_PARENT (centered icon,
+        // predictions invisible). Explicit square size at LEFT of prediction row.
+        val chevronSize = 36.dpToPx(resources)
+        toolbarExpandKey.layoutParams = LinearLayout.LayoutParams(
+            chevronSize, LinearLayout.LayoutParams.MATCH_PARENT
+        )
         colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
         colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
         colors.setColor(toolbarExpandKey.background, ColorType.STRIP_BACKGROUND) // Gryboard: no accent circle, calm strip
@@ -153,7 +159,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
         // Gryboard v0.2.4: chevron at left of prediction row; tools pop upward on press
         toolbarExpandKey.setImageDrawable(toolbarArrowIcon)
-        toolbarExpandKey.rotation = -90f * direction
+        toolbarExpandKey.rotation = 0f
         toolbarHolder.visibility = GONE
 
         // toolbar keys setup (no need to hide them any more when locked, because then suggestion strip is gone anyway
@@ -233,7 +239,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         // Gryboard v0.2.4: upward popup panel, predictions always full width
         suggestionsStrip.isVisible = true
         if (toolbarVisible) showToolbarPopup() else toolbarPopup?.dismiss()
-        toolbarExpandKey.rotation = (if (toolbarVisible) 90f else -90f) * direction
+        toolbarExpandKey.rotation = if (toolbarVisible) 90f * direction else 0f
     }
 
     private fun showToolbarPopup() {
@@ -250,10 +256,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 setColor(0xE61F1B18.toInt())
             }
             setPadding(8.dpToPx(resources), 2.dpToPx(resources), 8.dpToPx(resources), 2.dpToPx(resources))
+            addView(TextView(context).apply {
+                text = "Stickers"
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                setPadding(10.dpToPx(resources), 8.dpToPx(resources), 10.dpToPx(resources), 8.dpToPx(resources))
+                setOnClickListener { toolbarPopup?.dismiss(); showStickerPanel() }
+            })
             addView(toolbarHolder, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 40.dpToPx(resources)))
         }
-        val popup = PopupWindow(panel, width.coerceAtLeast(200.dpToPx(resources)),
+        val popup = PopupWindow(panel, (width - 16.dpToPx(resources)).coerceAtLeast(200.dpToPx(resources)),
             LinearLayout.LayoutParams.WRAP_CONTENT, false).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -262,12 +275,101 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 (toolbarHolder.parent as? ViewGroup)?.removeView(toolbarHolder)
                 toolbarHolder.visibility = GONE
                 addView(toolbarHolder)
-                toolbarExpandKey.rotation = -90f * direction
+                toolbarExpandKey.rotation = 0f
             }
         }
         toolbarPopup = popup
-        // pop upward above the prediction row (SwiftKey chevron panel)
-        popup.showAsDropDown(toolbarExpandKey, 0, -(height + 44.dpToPx(resources)))
+        // Gryboard v0.2.5: SwiftKey tinted window inside the keyboard area,
+        // directly below the prediction row; tap outside dismisses.
+        popup.showAsDropDown(this, 8.dpToPx(resources), 2.dpToPx(resources))
+    }
+
+
+    private var stickerPopup: PopupWindow? = null
+
+    /** Gryboard v0.2.5: custom emoji/sticker panel, tinted window inside keyboard. */
+    private fun showStickerPanel() {
+        if (windowToken == null) return
+        val all = StickerStore.load(context)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = 14.dpToPx(resources).toFloat()
+                setColor(0xF21F1B18.toInt())
+            }
+            setPadding(10.dpToPx(resources), 8.dpToPx(resources), 10.dpToPx(resources), 8.dpToPx(resources))
+        }
+        val search = android.widget.EditText(context).apply {
+            hint = "Search :shortcode: or pack"
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF9A9189.toInt())
+            textSize = 14f
+            isSingleLine = true
+        }
+        root.addView(search, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val gridScroll = android.widget.ScrollView(context)
+        val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        gridScroll.addView(grid)
+        root.addView(gridScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 240.dpToPx(resources)))
+
+        fun rebuild(query: String) {
+            grid.removeAllViews()
+            val items = StickerStore.search(all, query)
+            if (items.isEmpty()) {
+                grid.addView(TextView(context).apply {
+                    text = if (all.isEmpty())
+                        "No stickers yet. Add them in Gryboard settings, Emoji, Custom emoji and stickers."
+                    else "No match for :$query:"
+                    setTextColor(Color.WHITE); textSize = 13f
+                    setPadding(6.dpToPx(resources), 12.dpToPx(resources), 6.dpToPx(resources), 12.dpToPx(resources))
+                })
+                return
+            }
+            items.chunked(4).forEach { rowItems ->
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                rowItems.forEach { sticker ->
+                    val cell = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = android.view.Gravity.CENTER_HORIZONTAL
+                        setPadding(4.dpToPx(resources), 4.dpToPx(resources), 4.dpToPx(resources), 4.dpToPx(resources))
+                        setOnClickListener {
+                            listener.onStickerContent(sticker.contentInfo(context))
+                            stickerPopup?.dismiss()
+                        }
+                    }
+                    val img = android.widget.ImageView(context).apply {
+                        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                        contentDescription = ":${sticker.shortcode}:"
+                        try {
+                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                            setImageBitmap(android.graphics.BitmapFactory.decodeFile(sticker.file(context).absolutePath, opts))
+                        } catch (e: Exception) { }
+                    }
+                    cell.addView(img, LinearLayout.LayoutParams(64.dpToPx(resources), 64.dpToPx(resources)))
+                    cell.addView(TextView(context).apply {
+                        text = ":${sticker.shortcode}:"
+                        setTextColor(0xFFD8D0C8.toInt()); textSize = 10f
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                    row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                grid.addView(row)
+            }
+        }
+        rebuild("")
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { rebuild(s?.toString() ?: "") }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        val popup = PopupWindow(root, (width - 16.dpToPx(resources)).coerceAtLeast(240.dpToPx(resources)),
+            LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = 8.dpToPx(resources).toFloat()
+        }
+        stickerPopup = popup
+        popup.showAsDropDown(this, 8.dpToPx(resources), 2.dpToPx(resources))
     }
 
     fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {
@@ -333,6 +435,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     override fun onDetachedFromWindow() {
         toolbarPopup?.dismiss()
+        stickerPopup?.dismiss()
         super.onDetachedFromWindow()
         dismissMoreSuggestionsPanel()
     }
