@@ -27,7 +27,9 @@ import java.util.Locale
 
 fun createToolbarKey(context: Context, key: ToolbarKey): ImageButton {
     val button = ImageButton(context, null, R.attr.suggestionWordStyle)
-    button.scaleType = ImageView.ScaleType.CENTER
+    button.scaleType = ImageView.ScaleType.FIT_CENTER
+    val pad = (7 * context.resources.displayMetrics.density).toInt() // Gryboard v0.2.2 small SwiftKey-scale icons
+    button.setPadding(pad, pad, pad, pad)
     button.tag = key
     button.contentDescription = key.name.lowercase().getStringResourceOrName("", context)
     setToolbarButtonActivatedState(button)
@@ -132,15 +134,15 @@ val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java))
 
 val defaultToolbarPref by lazy {
     // Gryboard v0.2.0 calm toolbar: 4 visible tools, everything else overflow (enable in Rich input)
-    val default = listOf(EMOJI, CLIPBOARD, VOICE, SETTINGS)
+    val default = listOf(CLIPBOARD, VOICE, SETTINGS)
     val others = entries.filterNot { it in default || it == CLOSE_HISTORY }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
 
 val defaultPinnedToolbarPref = entries.filterNot { it == CLOSE_HISTORY }.joinToString(Separators.ENTRY) {
-    // Gryboard: emoji + voice always visible in suggestion strip by default
-    it.name + Separators.KV + (it == EMOJI || it == VOICE)
+    // Gryboard v0.2.2: no pinned keys in suggestion strip (full-width predictions, SwiftKey parity)
+    it.name + Separators.KV + false
 }
 
 val defaultClipboardToolbarPref by lazy {

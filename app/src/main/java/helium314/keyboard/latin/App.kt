@@ -52,6 +52,17 @@ class App : Application() {
                     p.edit().putString(Settings.PREF_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultToolbarPref).apply()
                     p.edit().putBoolean("gryboard_toolbar_migration_013", true).apply()
                 }
+                // Gryboard 0.2.2 one-time: SwiftKey visual parity (rounded bordered keys,
+                // slim toolbar, no pinned icons compressing suggestions, emoji bottom-row only)
+                if (!p.getBoolean("gryboard_parity_migration_022", false)) {
+                    p.edit()
+                        .putString(Settings.PREF_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultToolbarPref)
+                        .putString(Settings.PREF_PINNED_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultPinnedToolbarPref)
+                        .putString(Settings.PREF_THEME_STYLE, helium314.keyboard.keyboard.KeyboardTheme.STYLE_ROUNDED)
+                        .putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
+                        .putBoolean("gryboard_parity_migration_022", true)
+                        .apply()
+                }
                 // Gryboard 0.2.0 one-time: SwiftKey-style number row + key popup preview
                 if (!p.getBoolean("gryboard_customization_migration_020", false)) {
                     p.edit()

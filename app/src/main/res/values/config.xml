@@ -28,8 +28,8 @@
 
     <fraction name="config_keyboard_top_padding_holo">2.335%p</fraction>
     <fraction name="config_keyboard_bottom_padding_holo">4.669%p</fraction>
-    <fraction name="config_key_vertical_gap_holo">3.527%p</fraction>
-    <fraction name="config_key_horizontal_gap_holo">1.089%p</fraction>
+    <fraction name="config_key_vertical_gap_holo">1.9%p</fraction>
+    <fraction name="config_key_horizontal_gap_holo">0.6%p</fraction>
     <!-- config_popup_keys_keyboard_key_height x -0.5 -->
     <dimen name="config_popup_keys_keyboard_vertical_correction_holo">-26.4dp</dimen>
     <dimen name="config_key_preview_offset_holo">40.0dp</dimen>
@@ -40,9 +40,9 @@
     <fraction name="config_key_large_letter_ratio_holo">65%</fraction>
     <fraction name="config_key_large_letter_ratio_lxx">90%</fraction>
     <fraction name="config_key_label_ratio_holo">34%</fraction>
-    <fraction name="config_key_label_ratio_lxx">34%</fraction>
+    <fraction name="config_key_label_ratio_lxx">38%</fraction>
     <fraction name="config_key_hint_letter_ratio_holo">25%</fraction>
-    <fraction name="config_key_hint_letter_ratio_lxx">25%</fraction>
+    <fraction name="config_key_hint_letter_ratio_lxx">20%</fraction>
     <fraction name="config_key_hint_label_ratio_holo">44%</fraction>
     <fraction name="config_key_hint_label_ratio_lxx">30%</fraction>
     <fraction name="config_key_shifted_letter_hint_ratio_holo">35%</fraction>
@@ -51,14 +51,14 @@
     <dimen name="config_key_hint_letter_padding">1dp</dimen>
     <dimen name="config_key_shifted_letter_hint_padding">2dp</dimen>
 
-    <dimen name="config_suggestions_strip_height">40dp</dimen>
-    <dimen name="config_suggestions_strip_edge_key_width">44dp</dimen>
+    <dimen name="config_suggestions_strip_height">74dp</dimen>
+    <dimen name="config_suggestions_strip_edge_key_width">36dp</dimen>
     <dimen name="config_more_suggestions_row_height">40dp</dimen>
     <integer name="config_max_more_suggestions_row">6</integer>
     <fraction name="config_min_more_suggestions_width">90%</fraction>
     <dimen name="config_suggestion_min_width">44dp</dimen>
     <dimen name="config_suggestion_text_horizontal_padding">6dp</dimen>
-    <dimen name="config_suggestion_text_size">18dp</dimen>
+    <dimen name="config_suggestion_text_size">17dp</dimen>
     <dimen name="config_more_suggestions_hint_text_size">27dp</dimen>
 
     <!-- Gesture floating preview text parameters -->

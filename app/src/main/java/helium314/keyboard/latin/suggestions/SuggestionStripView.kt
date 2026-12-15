@@ -148,7 +148,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         enabledToolKeyBackground.gradientRadius = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) / 2.1f
 
         val mToolbarMode = if (isGone) ToolbarMode.HIDDEN else Settings.getValues().mToolbarMode
-        if (mToolbarMode == ToolbarMode.TOOLBAR_KEYS) {
+        // Gryboard v0.2.2: toolbar row always visible above suggestions (SwiftKey parity)
+        if (mToolbarMode != ToolbarMode.HIDDEN) {
             setToolbarVisibility(true)
         }
 
@@ -226,8 +227,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     fun setToolbarVisibility(toolbarVisible: Boolean) {
-        pinnedKeys.isVisible = !toolbarVisible
-        suggestionsStrip.isVisible = !toolbarVisible
+        // Gryboard v0.2.2: separate rows, suggestions never hidden by toolbar
+        pinnedKeys.isVisible = true
+        suggestionsStrip.isVisible = true
         toolbarContainer.isVisible = toolbarVisible
 
         if (DEBUG_SUGGESTIONS) {
@@ -518,7 +520,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
 
         toolbarExpandKey.setOnClickListener(if (!toolbarIsExpandable) null else this)
-        pinnedKeys.visibility = suggestionsStrip.visibility
+        pinnedKeys.visibility = VISIBLE // Gryboard v0.2.2 toolbar row
         isExternalSuggestionVisible = false
     }
 
