@@ -241,7 +241,7 @@ fun createAppearanceSettings(context: Context) = listOf(
                         .putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_MATERIAL)
                         .putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
                         .putFloat(Settings.PREF_BACKGROUND_OPACITY, 1f)
-                        .putFloat(Settings.PREF_KEY_OPACITY, 0.72f)
+                        .putFloat(Settings.PREF_KEY_OPACITY, 0.55f)
                         .putString(Settings.PREF_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultToolbarPref)
                         .putString(Settings.PREF_PINNED_TOOLBAR_KEYS, helium314.keyboard.latin.utils.defaultPinnedToolbarPref)
                         .putBoolean(Settings.PREF_SHOW_NUMBER_ROW, true)

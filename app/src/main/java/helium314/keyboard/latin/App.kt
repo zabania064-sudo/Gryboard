@@ -75,6 +75,19 @@ class App : Application() {
                         e.putFloat(Settings.PREF_KEY_OPACITY, 0.72f)
                     e.putBoolean("gryboard_gapfix_migration_023", true).apply()
                 }
+                // Gryboard 0.2.4 one-time: huge-gap root cause was gap-scale prefs
+                // (upstream narrow-gaps migration wrote 1.75/1.1; defaults 1.0) multiplying
+                // gap fractions. Force tight scale + SwiftKey muted key opacity once.
+                if (!p.getBoolean("gryboard_shading_migration_024", false)) {
+                    val e = p.edit()
+                    for (i in 0..3) {
+                        val key = helium314.keyboard.latin.settings.createPrefKeyForBooleanSettings(
+                            Settings.PREF_KEY_GAP_SCALE_PREFIX, i, 2)
+                        e.putFloat(key, 0.65f)
+                    }
+                    e.putFloat(Settings.PREF_KEY_OPACITY, 0.55f)
+                    e.putBoolean("gryboard_shading_migration_024", true).apply()
+                }
                 // Gryboard 0.2.0 one-time: SwiftKey-style number row + key popup preview
                 if (!p.getBoolean("gryboard_customization_migration_020", false)) {
                     p.edit()

@@ -1,61 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Gryboard v0.2.2 SwiftKey parity: slim toolbar row (small icons) above a
-     full-width suggestion row. No pinned icons compressing predictions. -->
-<merge
-    xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Gryboard v0.2.4 SwiftKey: chevron left of prediction row, tools pop upward.
+     No permanent toolbar row; predictions full width. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
     <LinearLayout
-        android:animateLayoutChanges="true"
         android:id="@+id/suggestions_strip_wrapper"
-        android:orientation="vertical"
+        android:orientation="horizontal"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:gravity="center_vertical"
         android:hapticFeedbackEnabled="false"
         android:soundEffectsEnabled="false">
-        <LinearLayout
-            android:id="@+id/toolbar_row"
-            android:orientation="horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:gravity="center_vertical">
-            <HorizontalScrollView
-                android:id="@+id/toolbar_container"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:scrollbarThumbHorizontal="@color/toolbar_scrollbar">
-                <LinearLayout
-                    android:id="@+id/toolbar"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    style="?attr/suggestionWordStyle">
-                </LinearLayout>
-            </HorizontalScrollView>
-            <LinearLayout
-                android:id="@+id/pinned_keys"
-                android:orientation="horizontal"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:minWidth="0dp"
-                style="?attr/suggestionWordStyle">
-            </LinearLayout>
-            <ImageButton
-                android:id="@+id/suggestions_strip_toolbar_key"
-                android:layout_width="36dp"
-                android:layout_height="34dp"
-                android:layout_gravity="center_vertical"
-                android:background="@drawable/toolbar_expand_key_background"
-                style="?attr/suggestionWordStyle"
-                android:contentDescription="@string/more_keys_strip_description" />
-        </LinearLayout>
+        <ImageButton
+            android:id="@+id/suggestions_strip_toolbar_key"
+            android:layout_width="36dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/toolbar_expand_key_background"
+            android:contentDescription="@string/more_keys_strip_description"
+            style="?attr/suggestionWordStyle" />
         <LinearLayout
             android:id="@+id/suggestions_strip"
             android:orientation="horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
             android:gravity="center_horizontal"
             android:hapticFeedbackEnabled="false"
             android:soundEffectsEnabled="false" />
+    </LinearLayout>
+    <!-- hidden holder: toolbar views live here, reparented into upward popup -->
+    <LinearLayout
+        android:id="@+id/toolbar_holder"
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:visibility="gone">
+        <HorizontalScrollView
+            android:id="@+id/toolbar_container"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:scrollbarThumbHorizontal="@color/toolbar_scrollbar">
+            <LinearLayout
+                android:id="@+id/toolbar"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                style="?attr/suggestionWordStyle" />
+        </HorizontalScrollView>
+        <LinearLayout
+            android:id="@+id/pinned_keys"
+            android:orientation="horizontal"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:minWidth="0dp"
+            style="?attr/suggestionWordStyle" />
     </LinearLayout>
 </merge>

@@ -107,9 +107,13 @@ class KeyboardWrapperView @JvmOverloads constructor(
     }
 
     private fun updateViewsVisibility() {
-        stopOneHandedModeBtn.visibility = if (oneHandedModeEnabled) VISIBLE else GONE
-        switchOneHandedModeBtn.visibility = if (oneHandedModeEnabled) VISIBLE else GONE
-        resizeOneHandedModeBtn.visibility = if (oneHandedModeEnabled) VISIBLE else GONE
+        // Gryboard: never overlay one-handed handles on emoji/clipboard panels
+        val panelOpen = findViewById<View>(R.id.emoji_palettes)?.visibility == VISIBLE ||
+            findViewById<View>(R.id.clipboard_history)?.visibility == VISIBLE
+        val show = oneHandedModeEnabled && !panelOpen
+        stopOneHandedModeBtn.visibility = if (show) VISIBLE else GONE
+        switchOneHandedModeBtn.visibility = if (show) VISIBLE else GONE
+        resizeOneHandedModeBtn.visibility = if (show) VISIBLE else GONE
     }
 
     @SuppressLint("RtlHardcoded")
@@ -131,6 +135,7 @@ class KeyboardWrapperView @JvmOverloads constructor(
 
     @SuppressLint("RtlHardcoded")
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (::stopOneHandedModeBtn.isInitialized) updateViewsVisibility()
         if (!oneHandedModeEnabled) {
             super.onLayout(changed, left, top, right, bottom)
             return

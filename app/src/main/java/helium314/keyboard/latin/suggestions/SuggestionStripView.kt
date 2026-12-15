@@ -24,7 +24,9 @@ import android.view.View.OnLongClickListener
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
+import android.graphics.drawable.ColorDrawable
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.core.view.doOnNextLayout
@@ -117,6 +119,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private val pinnedKeys: ViewGroup = findViewById(R.id.pinned_keys)
     private val suggestionsStrip: ViewGroup = findViewById(R.id.suggestions_strip)
     private val toolbarExpandKey = findViewById<ImageButton>(R.id.suggestions_strip_toolbar_key)
+    private val toolbarHolder: ViewGroup = findViewById(R.id.toolbar_holder)
+    private var toolbarPopup: PopupWindow? = null
     private val incognitoIcon = KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.INCOGNITO.name, context)
     private val toolbarArrowIcon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_TOOLBAR_KEY, context)
     private val defaultToolbarBackground: Drawable = toolbarExpandKey.background
@@ -147,11 +151,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         enabledToolKeyBackground.gradientType = GradientDrawable.RADIAL_GRADIENT
         enabledToolKeyBackground.gradientRadius = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) / 2.1f
 
-        val mToolbarMode = if (isGone) ToolbarMode.HIDDEN else Settings.getValues().mToolbarMode
-        // Gryboard v0.2.2: toolbar row always visible above suggestions (SwiftKey parity)
-        if (mToolbarMode != ToolbarMode.HIDDEN) {
-            setToolbarVisibility(true)
-        }
+        // Gryboard v0.2.4: chevron at left of prediction row; tools pop upward on press
+        toolbarExpandKey.setImageDrawable(toolbarArrowIcon)
+        toolbarExpandKey.rotation = -90f * direction
+        toolbarHolder.visibility = GONE
 
         // toolbar keys setup (no need to hide them any more when locked, because then suggestion strip is gone anyway
         for (key in getEnabledToolbarKeys(context.prefs())) {
@@ -195,7 +198,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                     return true
                 }
 
-                return if (!isExternalSuggestionVisible && toolbarContainer.visibility != VISIBLE && deltaY > 0 && dy < (-10).dpToPx(resources)) showMoreSuggestions()
+                return if (!isExternalSuggestionVisible && toolbarPopup?.isShowing != true && deltaY > 0 && dy < (-10).dpToPx(resources)) showMoreSuggestions()
                 else false
             }
         }
@@ -220,25 +223,51 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         else {
             newLayoutDirection = if (isRtlLanguage) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
             direction = if (isRtlLanguage) -1 else 1
-            toolbarExpandKey.scaleX = (if (toolbarContainer.visibility != VISIBLE) 1f else -1f) * direction
+            toolbarExpandKey.scaleX = (if (toolbarPopup?.isShowing != true) 1f else -1f) * direction
         }
         layoutDirection = newLayoutDirection
         suggestionsStrip.layoutDirection = newLayoutDirection
     }
 
     fun setToolbarVisibility(toolbarVisible: Boolean) {
-        // Gryboard v0.2.2: separate rows, suggestions never hidden by toolbar
-        pinnedKeys.isVisible = true
+        // Gryboard v0.2.4: upward popup panel, predictions always full width
         suggestionsStrip.isVisible = true
-        toolbarContainer.isVisible = toolbarVisible
+        if (toolbarVisible) showToolbarPopup() else toolbarPopup?.dismiss()
+        toolbarExpandKey.rotation = (if (toolbarVisible) 90f else -90f) * direction
+    }
 
-        if (DEBUG_SUGGESTIONS) {
-            for (view in debugInfoViews) {
-                view.visibility = suggestionsStrip.visibility
+    private fun showToolbarPopup() {
+        if (toolbarPopup?.isShowing == true || windowToken == null) return
+        (toolbarHolder.parent as? ViewGroup)?.removeView(toolbarHolder)
+        toolbarHolder.visibility = VISIBLE
+        toolbarContainer.isVisible = true
+        pinnedKeys.isVisible = true
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = 14.dpToPx(resources).toFloat()
+                setColor(0xE61F1B18.toInt())
+            }
+            setPadding(8.dpToPx(resources), 2.dpToPx(resources), 8.dpToPx(resources), 2.dpToPx(resources))
+            addView(toolbarHolder, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 40.dpToPx(resources)))
+        }
+        val popup = PopupWindow(panel, width.coerceAtLeast(200.dpToPx(resources)),
+            LinearLayout.LayoutParams.WRAP_CONTENT, false).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = 8.dpToPx(resources).toFloat()
+            setOnDismissListener {
+                (toolbarHolder.parent as? ViewGroup)?.removeView(toolbarHolder)
+                toolbarHolder.visibility = GONE
+                addView(toolbarHolder)
+                toolbarExpandKey.rotation = -90f * direction
             }
         }
-
-        toolbarExpandKey.scaleX = (if (toolbarVisible) -1f else 1f) * direction
+        toolbarPopup = popup
+        // pop upward above the prediction row (SwiftKey chevron panel)
+        popup.showAsDropDown(toolbarExpandKey, 0, -(height + 44.dpToPx(resources)))
     }
 
     fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {
@@ -303,6 +332,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     override fun onDetachedFromWindow() {
+        toolbarPopup?.dismiss()
         super.onDetachedFromWindow()
         dismissMoreSuggestionsPanel()
     }
@@ -336,7 +366,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
         AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
         if (view === toolbarExpandKey) {
-            setToolbarVisibility(toolbarContainer.visibility != VISIBLE)
+            setToolbarVisibility(toolbarPopup?.isShowing != true)
         }
 
         // tag for word views is set in SuggestionStripLayoutHelper (setupWordViewsTextAndColor, layoutPunctuationSuggestions)
@@ -475,16 +505,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         suggestionsStrip.isVisible = true
 
         // Show the toolbar if no suggestions are left and the "Auto show toolbar" setting is enabled
-        if (this.suggestedWords.isEmpty() && Settings.getValues().mAutoShowToolbar) {
-            setToolbarVisibility(true)
-        }
+        // Gryboard: tools only on chevron press, never auto-popup
     }
 
     private fun clear() {
         suggestionsStrip.removeAllViews()
         if (DEBUG_SUGGESTIONS) removeAllDebugInfoViews()
-        if (!toolbarContainer.isVisible)
-            suggestionsStrip.isVisible = true
+        suggestionsStrip.isVisible = true
         dismissMoreSuggestionsPanel()
         for (word in wordViews) {
             word.setOnTouchListener(null)

@@ -12,7 +12,7 @@
     android:layout_gravity="bottom"
     android:orientation="vertical"
     android:visibility="gone"
-    android:background="@android:color/transparent"
+    android:background="#E61F1B18"
     style="?attr/emojiPalettesViewStyle"
 >
     <androidx.viewpager2.widget.ViewPager2

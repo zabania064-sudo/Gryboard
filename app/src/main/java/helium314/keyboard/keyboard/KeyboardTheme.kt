@@ -8,7 +8,10 @@ package helium314.keyboard.keyboard
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
@@ -147,20 +150,40 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
 
         private fun getThemeColors(themeName: String, themeStyle: String, context: Context, prefs: SharedPreferences, isNight: Boolean): Colors {
             val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
-            val backgroundImage = Settings.readUserBackgroundImage(context, isNight)
-            // Gryboard system (any background: light/dark/busy/plain): SwiftKey-style
-            // light translucent keys + dark text + bordered definition stay readable
-            // regardless of art; night/black theme must not make black slabs over image
+            val rawBackgroundImage = Settings.readUserBackgroundImage(context, isNight)
+            // Gryboard scrim: soft dark layer over any art (SwiftKey calm shading)
+            val backgroundImage = rawBackgroundImage?.let {
+                LayerDrawable(arrayOf(it, ColorDrawable(0x73000000))) // 45% scrim, SwiftKey darkness
+            }
+            // Gryboard auto-contrast (SwiftKey): sample background luminance, blend
+            // scrimmed art with muted key tint at user opacity; letters invert:
+            // white on dark/muted keys, dark on light keys. Any background.
+            val keyOpacity = prefs.getFloat(Settings.PREF_KEY_OPACITY, Defaults.PREF_KEY_OPACITY)
+            val bgLum = (rawBackgroundImage as? BitmapDrawable)?.bitmap?.let { bmp ->
+                val small = android.graphics.Bitmap.createScaledBitmap(bmp, 16, 16, true)
+                var sum = 0.0
+                for (x in 0 until 16) for (y in 0 until 16) {
+                    val c = small.getPixel(x, y)
+                    sum += (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
+                }
+                if (small !== bmp) small.recycle()
+                sum / 256.0
+            } ?: if (isNight) 0.15 else 0.75
+            val keyLum = 0.42 // muted gray-brown #6f635a approx
+            val effectiveLum = keyOpacity * keyLum + (1 - keyOpacity) * bgLum * 0.55 // 45% scrim
+            val lightKeys = effectiveLum > 0.48
+            val letterColor = if (lightKeys) "#161210".toColorInt() else "#ffffff".toColorInt()
+            val hintColor = if (lightKeys) "#4a423c".toColorInt() else "#e8e0d8".toColorInt()
             val baseColors = if (backgroundImage != null) DefaultColors(
                 themeStyle, hasBorders,
-                "#aeaeb2".toColorInt(), // accent / enter, mid gray reads on light and dark art
-                "#000000".toColorInt(), // background (covered by image)
-                "#ececee".toColorInt(), // keys: light gray-white, key opacity makes translucent
-                "#bdbdc2".toColorInt(), // functional: darker translucent, distinct on any art
-                "#ececee".toColorInt(), // spacebar
-                "#111111".toColorInt(), // key text dark, readable
-                "#48484a".toColorInt(), // hint text
-                suggestionText = "#ffffff".toColorInt(),
+                "#574c43".toColorInt(), // accent / enter darker muted
+                "#1a1512".toColorInt(), // scrim base behind art
+                "#6f635a".toColorInt(), // keys darker muted gray-brown
+                "#4c443e".toColorInt(), // functional darker muted
+                "#6f635a".toColorInt(), // spacebar
+                letterColor, // auto-inverted letters
+                hintColor, // auto-inverted hints
+                suggestionText = letterColor,
                 keyboardBackground = backgroundImage
             ) else when (themeName) {
                 THEME_DYNAMIC -> {
