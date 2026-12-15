@@ -1,5 +1,8 @@
 #!/bin/bash
 # Manual pipeline for Gryboard (HeliBoard fork) - Gradle daemon unusable on VM.
+# DEPS LESSON v0.1.4: androidx.collection must be collection-jvm 1.5.0 (compose ui 1.9.5
+# needs OrderedScatterSet, absent in 1.4.2). Multiplatform redirect collection->collection-jvm
+# was not chased by resolver; audit dex referenced-vs-defined classes before every release.
 set -uo pipefail
 export JAVA_HOME="$HOME/workspace/jdk"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -49,7 +52,7 @@ open(sys.argv[2],'w').write(t)
 PY
 "$BT/aapt2" link --auto-add-overlay -o "$W/base.apk" -I "$AJAR" --manifest "$W/AndroidManifest.xml" \
   --java "$W/gen" --custom-package helium314.keyboard.latin --extra-packages "$PKGS" \
-  --min-sdk-version 21 --target-sdk-version 36 --version-code 3 --version-name 0.1.2 \
+  --min-sdk-version 21 --target-sdk-version 36 --version-code 5 --version-name 0.1.4 \
   --output-text-symbols "$W/symbols.txt" \
   -A "$PROJ/assets" \
   "$W"/res-compiled/*.zip 2>"$W/link.err" || { tail -30 "$W/link.err"; exit 1; }
@@ -150,8 +153,8 @@ public final class BuildConfig {
   public static final boolean DEBUG = true;
   public static final String APPLICATION_ID = "com.grimm.keyboard";
   public static final String BUILD_TYPE = "debugNoMinify";
-  public static final int VERSION_CODE = 3;
-  public static final String VERSION_NAME = "0.1.2";
+  public static final int VERSION_CODE = 5;
+  public static final String VERSION_NAME = "0.1.4";
 }
 EOF
 
@@ -213,7 +216,7 @@ ls "$W/nostage/lib/arm64-v8a/"
 "$BT/zipalign" -f -p 4 "$W/unsigned.apk" "$W/aligned.apk" || exit 1
 "$BT/apksigner" sign --ks "$HOME/workspace/myu-build/debug.keystore" \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$KB/Gryboard-0.1.2.apk" "$W/aligned.apk" || exit 1
-ls -lh "$KB/Gryboard-0.1.2.apk"
-"$BT/aapt2" dump badging "$KB/Gryboard-0.1.2.apk" | head -8
-"$BT/apksigner" verify "$KB/Gryboard-0.1.2.apk" && echo SIGN-OK
+  --out "$KB/Gryboard-0.1.4.apk" "$W/aligned.apk" || exit 1
+ls -lh "$KB/Gryboard-0.1.4.apk"
+"$BT/aapt2" dump badging "$KB/Gryboard-0.1.4.apk" | head -8
+"$BT/apksigner" verify "$KB/Gryboard-0.1.4.apk" && echo SIGN-OK
