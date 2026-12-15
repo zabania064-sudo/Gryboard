@@ -16,13 +16,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,18 +42,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -74,6 +77,7 @@ import helium314.keyboard.settings.dialogs.InfoDialog
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -193,9 +197,9 @@ fun BackgroundImagePref(setting: Setting, isLandscape: Boolean) {
             bitmap = bmp,
             isLandscape = isLandscape,
             onDismiss = { editorBitmap = null },
-            onSave = { zoom, panX, panY, viewW, viewH ->
+            onSave = { scale, offsetX, offsetY, frameW, frameH ->
                 scope.launch(Dispatchers.IO) {
-                    val ok = saveCroppedBackground(ctx, bmp, getFile(), zoom, panX, panY, viewW, viewH)
+                    val ok = saveCroppedBackground(ctx, bmp, getFile(), scale, offsetX, offsetY, frameW, frameH)
                     withContext(Dispatchers.Main) {
                         editorBitmap = null
                         if (!ok) showErrorDialog = true
@@ -206,20 +210,24 @@ fun BackgroundImagePref(setting: Setting, isLandscape: Boolean) {
     }
 }
 
+/**
+ * Gryboard v0.2.1 crop editor, SwiftKey "Adjust image" shape: fixed
+ * keyboard-aspect frame centered on a dimmed stage, image moves/scales
+ * behind it, fake keys inside the frame only, sliders in a solid panel
+ * below (never over the art). Frame aspect is computed from the real
+ * keyboard geometry (display width / keyboard height incl. number row +
+ * suggestion strip), and save uses the identical CropMath placement, so
+ * the saved background is exactly what was framed. No auto-fit on apply.
+ */
 @Composable
 private fun BackgroundCropEditor(
     bitmap: Bitmap,
     isLandscape: Boolean,
     onDismiss: () -> Unit,
-    onSave: (zoom: Float, panX: Float, panY: Float, viewW: Int, viewH: Int) -> Unit,
+    onSave: (scale: Float, offsetX: Float, offsetY: Float, frameW: Float, frameH: Float) -> Unit,
 ) {
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var panX by remember { mutableFloatStateOf(0f) }
-    var panY by remember { mutableFloatStateOf(0f) }
-    var viewW by remember { mutableStateOf(1) }
-    var viewH by remember { mutableStateOf(1) }
     var bgOpacity by remember {
         mutableFloatStateOf(prefs.getFloat(Settings.PREF_BACKGROUND_OPACITY, Defaults.PREF_BACKGROUND_OPACITY))
     }
@@ -232,96 +240,195 @@ private fun BackgroundCropEditor(
     }
     val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
 
-    fun clampPan() {
-        val base = max(viewW.toFloat() / bitmap.width, viewH.toFloat() / bitmap.height)
-        val dstW = bitmap.width * base * zoom
-        val dstH = bitmap.height * base * zoom
-        val maxPanX = max(0f, (dstW - viewW) / 2f)
-        val maxPanY = max(0f, (dstH - viewH) / 2f)
-        panX = panX.coerceIn(-maxPanX, maxPanX)
-        panY = panY.coerceIn(-maxPanY, maxPanY)
+    // Real keyboard aspect: display width / (keyboard height + strip).
+    val frameAspect = remember(isLandscape) {
+        val res = ctx.resources
+        val dm = res.displayMetrics
+        val numberRow = prefs.getBoolean(Settings.PREF_SHOW_NUMBER_ROW, Defaults.PREF_SHOW_NUMBER_ROW)
+        val kbHeight = res.getDimension(R.dimen.config_default_keyboard_height) *
+            (if (numberRow && !isLandscape) 1.33f else 1f)
+        val strip = res.getDimension(R.dimen.config_suggestions_strip_height)
+        val width = if (isLandscape) max(dm.widthPixels, dm.heightPixels) else min(dm.widthPixels, dm.heightPixels)
+        (width / (kbHeight + strip)).coerceIn(0.8f, 3.2f)
+    }
+
+    var stageW by remember { mutableFloatStateOf(0f) }
+    var stageH by remember { mutableFloatStateOf(0f) }
+    // Frame rect inside the stage, computed once stage size is known.
+    val frameW = if (stageW > 0f) min(stageW - 32f, stageH * frameAspect) else 0f
+    val frameH = if (frameW > 0f) frameW / frameAspect else 0f
+    val frameX = (stageW - frameW) / 2f
+    val frameY = (stageH - frameH) / 2f
+
+    var scale by remember { mutableFloatStateOf(0f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(frameW, frameH) {
+        if (!initialized && frameW > 0f) {
+            val (s, ox, oy) = CropMath.initialPlacement(bitmap.width, bitmap.height, frameW, frameH)
+            scale = s; offsetX = ox; offsetY = oy
+            initialized = true
+        }
+    }
+
+    fun resetFit() {
+        if (frameW <= 0f) return
+        val (s, ox, oy) = CropMath.initialPlacement(bitmap.width, bitmap.height, frameW, frameH)
+        scale = s; offsetX = ox; offsetY = oy
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Text("Position background", style = MaterialTheme.typography.titleLarge)
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top bar: back / title / Done (SwiftKey shape)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("←", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    }
+                    Text(
+                        "Adjust image",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    )
+                    TextButton(
+                        enabled = initialized,
+                        onClick = {
+                            prefs.edit {
+                                putFloat(Settings.PREF_BACKGROUND_OPACITY, bgOpacity)
+                                putFloat(Settings.PREF_KEY_OPACITY, keyOpacity)
+                            }
+                            onSave(scale, offsetX, offsetY, frameW, frameH)
+                        },
+                    ) {
+                        Text("Done", color = Color(0xFF8AB4F8), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
                 Text(
-                    "Drag to move, pinch to zoom. The frame is the keyboard area.",
+                    "Pinch to Scale, Drag to Move",
+                    color = Color(0xFFBDBDBD),
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
+                // Stage: dimmed outside, frame centered, image behind frame
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(if (isLandscape) 2.4f else 1.6f)
-                        .background(Color.Black)
-                        .onSizeChanged { viewW = it.width; viewH = it.height }
-                        .pointerInput(bitmap) {
-                            detectTransformGestures { _, pan, gestureZoom, _ ->
-                                zoom = (zoom * gestureZoom).coerceIn(1f, 5f)
-                                panX += pan.x
-                                panY += pan.y
-                                clampPan()
+                        .weight(1f)
+                        .onSizeChanged { stageW = it.width.toFloat(); stageH = it.height.toFloat() }
+                        .pointerInput(bitmap, frameW, frameH) {
+                            detectTransformGestures { centroid, pan, gestureZoom, _ ->
+                                if (!initialized || frameW <= 0f) return@detectTransformGestures
+                                val (zs, zx, zy) = CropMath.zoomAround(
+                                    scale, offsetX, offsetY,
+                                    centroid.x - frameX, centroid.y - frameY, gestureZoom,
+                                    bitmap.width, bitmap.height, frameW, frameH,
+                                )
+                                scale = zs
+                                val (cx, cy) = CropMath.clampOffset(
+                                    zx + pan.x, zy + pan.y, zs,
+                                    bitmap.width, bitmap.height, frameW, frameH,
+                                )
+                                offsetX = cx; offsetY = cy
                             }
                         }
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val base = max(size.width / bitmap.width, size.height / bitmap.height)
-                        val dstW = bitmap.width * base * zoom
-                        val dstH = bitmap.height * base * zoom
+                        if (!initialized || frameW <= 0f) return@Canvas
+                        // image behind everything, at frame-relative placement
                         drawImage(
                             image = imageBitmap,
                             dstOffset = IntOffset(
-                                ((size.width - dstW) / 2f + panX).roundToInt(),
-                                ((size.height - dstH) / 2f + panY).roundToInt(),
+                                (frameX + offsetX).roundToInt(),
+                                (frameY + offsetY).roundToInt(),
                             ),
-                            dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
+                            dstSize = IntSize(
+                                (bitmap.width * scale).roundToInt(),
+                                (bitmap.height * scale).roundToInt(),
+                            ),
                             alpha = bgOpacity,
                         )
-                        // fake key rows to preview key translucency over the art
-                        val rows = 4
-                        val cols = 10
-                        val pad = size.width * 0.012f
-                        val keyW = (size.width - pad * (cols + 1)) / cols
-                        val keyH = (size.height - pad * (rows + 1)) / rows
-                        for (r in 0 until rows) {
-                            for (c in 0 until cols) {
-                                drawRoundRect(
-                                    color = Color.White.copy(alpha = keyOpacity * 0.55f),
-                                    topLeft = Offset(pad + c * (keyW + pad), pad + r * (keyH + pad)),
-                                    size = Size(keyW, keyH),
-                                    cornerRadius = CornerRadius(keyH * 0.18f, keyH * 0.18f),
-                                )
+                        // dim everything outside the frame
+                        val dim = Color.Black.copy(alpha = 0.68f)
+                        drawRect(dim, Offset(0f, 0f), Size(size.width, frameY))
+                        drawRect(dim, Offset(0f, frameY + frameH), Size(size.width, size.height - frameY - frameH))
+                        drawRect(dim, Offset(0f, frameY), Size(frameX, frameH))
+                        drawRect(dim, Offset(frameX + frameW, frameY), Size(size.width - frameX - frameW, frameH))
+                        // fake keys inside the frame only, clipped to it
+                        clipRect(frameX, frameY, frameX + frameW, frameY + frameH) {
+                            val rows = 5
+                            val cols = 10
+                            val pad = frameW * 0.012f
+                            val keyW = (frameW - pad * (cols + 1)) / cols
+                            val keyH = (frameH - pad * (rows + 1)) / rows
+                            for (r in 0 until rows) {
+                                for (c in 0 until cols) {
+                                    drawRoundRect(
+                                        color = Color.White.copy(alpha = keyOpacity * 0.5f),
+                                        topLeft = Offset(frameX + pad + c * (keyW + pad), frameY + pad + r * (keyH + pad)),
+                                        size = Size(keyW, keyH),
+                                        cornerRadius = CornerRadius(keyH * 0.18f, keyH * 0.18f),
+                                    )
+                                }
+                            }
+                        }
+                        // frame border
+                        drawRect(
+                            color = Color.White.copy(alpha = 0.9f),
+                            topLeft = Offset(frameX, frameY),
+                            size = Size(frameW, frameH),
+                            style = Stroke(width = 2f),
+                        )
+                    }
+                }
+                // Solid control panel below the stage: readable, never over art
+                Surface(color = Color(0xFF1C1C1E), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Background opacity", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                            Text("${(bgOpacity * 100).roundToInt()}%", color = Color(0xFFBDBDBD))
+                        }
+                        Slider(
+                            value = bgOpacity,
+                            onValueChange = { bgOpacity = it },
+                            valueRange = 0.1f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color(0xFF8AB4F8),
+                                inactiveTrackColor = Color(0xFF424242),
+                            ),
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Key opacity", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                            Text("${(keyOpacity * 100).roundToInt()}%", color = Color(0xFFBDBDBD))
+                        }
+                        Slider(
+                            value = keyOpacity,
+                            onValueChange = { keyOpacity = it },
+                            valueRange = 0.1f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color(0xFF8AB4F8),
+                                inactiveTrackColor = Color(0xFF424242),
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            TextButton(onClick = { resetFit() }) {
+                                Text("Reset fit", color = Color(0xFFBDBDBD))
+                            }
+                            TextButton(onClick = onDismiss) {
+                                Text(stringResource(android.R.string.cancel), color = Color(0xFFBDBDBD))
                             }
                         }
                     }
-                }
-                Text("Background opacity ${(bgOpacity * 100).toInt()}%", modifier = Modifier.padding(top = 16.dp))
-                Slider(
-                    value = bgOpacity,
-                    onValueChange = { bgOpacity = it },
-                    valueRange = 0.1f..1f,
-                )
-                Text("Key opacity ${(keyOpacity * 100).toInt()}%")
-                Slider(
-                    value = keyOpacity,
-                    onValueChange = { keyOpacity = it },
-                    valueRange = 0.1f..1f,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    TextButton(onClick = { zoom = 1f; panX = 0f; panY = 0f }) { Text("Reset fit") }
-                    TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-                    Button(onClick = {
-                        prefs.edit {
-                            putFloat(Settings.PREF_BACKGROUND_OPACITY, bgOpacity)
-                            putFloat(Settings.PREF_KEY_OPACITY, keyOpacity)
-                        }
-                        onSave(zoom, panX, panY, viewW, viewH)
-                    }) { Text("Save") }
                 }
             }
         }
@@ -362,28 +469,24 @@ private fun saveCroppedBackground(
     ctx: Context,
     bitmap: Bitmap,
     imageFile: File,
-    zoom: Float,
-    panX: Float,
-    panY: Float,
-    viewW: Int,
-    viewH: Int,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    frameW: Float,
+    frameH: Float,
 ): Boolean {
     return try {
+        // Exact WYSIWYG: same CropMath placement the editor previewed,
+        // output aspect == frame aspect, no auto-fit or re-zoom on apply.
         val outW = 1080
-        val outH = (outW.toFloat() * viewH / viewW).roundToInt().coerceAtLeast(1)
+        val outH = CropMath.outputHeight(outW, frameW, frameH)
         val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(out)
         canvas.drawColor(AndroidColor.BLACK)
-        val base = max(viewW.toFloat() / bitmap.width, viewH.toFloat() / bitmap.height)
-        val totalScale = base * zoom
-        val dstW = bitmap.width * totalScale
-        val dstH = bitmap.height * totalScale
-        val offsetX = (viewW - dstW) / 2f + panX
-        val offsetY = (viewH - dstH) / 2f + panY
-        val factor = outW.toFloat() / viewW
+        val (matrixScale, tx, ty) = CropMath.saveTransform(scale, offsetX, offsetY, frameW, outW)
         val matrix = Matrix().apply {
-            setScale(totalScale * factor, totalScale * factor)
-            postTranslate(offsetX * factor, offsetY * factor)
+            setScale(matrixScale, matrixScale)
+            postTranslate(tx, ty)
         }
         canvas.drawBitmap(bitmap, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
         FileOutputStream(imageFile).use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }

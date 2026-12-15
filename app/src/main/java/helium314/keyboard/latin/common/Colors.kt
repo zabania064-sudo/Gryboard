@@ -354,7 +354,7 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
             MAIN_BACKGROUND -> {
                 if (keyboardBackground != null) {
                     if (!backgroundSetupDone) {
-                        keyboardBackground = keyboardBackground!!.toBitmap(view.width, view.height).toDrawable(view.context.resources)
+                        keyboardBackground = keyboardBackground!!.cropToAspect(view.width, view.height).toDrawable(view.context.resources)
                         backgroundSetupDone = true
                     }
                     view.background = keyboardBackground
@@ -539,7 +539,7 @@ class DefaultColors (
             MAIN_BACKGROUND -> {
                 if (keyboardBackground != null) {
                     if (!backgroundSetupDone) {
-                        keyboardBackground = keyboardBackground!!.toBitmap(view.width, view.height).toDrawable(view.context.resources)
+                        keyboardBackground = keyboardBackground!!.cropToAspect(view.width, view.height).toDrawable(view.context.resources)
                         backgroundSetupDone = true
                     }
                     view.background = keyboardBackground
@@ -591,7 +591,7 @@ class AllColors(private val colorMap: EnumMap<ColorType, Int>, override val them
             MAIN_BACKGROUND -> {
                 if (keyboardBackground != null) {
                     if (!backgroundSetupDone) {
-                        keyboardBackground = keyboardBackground!!.toBitmap(view.width, view.height).toDrawable(view.context.resources)
+                        keyboardBackground = keyboardBackground!!.cropToAspect(view.width, view.height).toDrawable(view.context.resources)
                         backgroundSetupDone = true
                     }
                     view.background = keyboardBackground
@@ -604,6 +604,32 @@ class AllColors(private val colorMap: EnumMap<ColorType, Int>, override val them
     }
 
     private fun getColorFilter(color: ColorType) = colorFilters.getOrPut(color) { colorFilter(get(color)) }
+}
+
+
+/**
+ * Gryboard v0.2.1: fit background to the keyboard view by center-cropping to
+ * the view aspect instead of stretching (toBitmap(w,h) distorted the art
+ * whenever saved aspect != view aspect, the v0.2.0 over-zoomed-face bug).
+ * Saved crops already match keyboard aspect, so this is normally a no-op crop.
+ */
+private fun Drawable.cropToAspect(viewW: Int, viewH: Int): android.graphics.Bitmap {
+    val src = toBitmap()
+    if (viewW <= 0 || viewH <= 0 || src.width <= 0 || src.height <= 0) return src
+    val viewAspect = viewW.toFloat() / viewH
+    val srcAspect = src.width.toFloat() / src.height
+    val cropped = when {
+        srcAspect > viewAspect -> {
+            val w = (src.height * viewAspect).toInt().coerceIn(1, src.width)
+            android.graphics.Bitmap.createBitmap(src, (src.width - w) / 2, 0, w, src.height)
+        }
+        srcAspect < viewAspect -> {
+            val h = (src.width / viewAspect).toInt().coerceIn(1, src.height)
+            android.graphics.Bitmap.createBitmap(src, 0, (src.height - h) / 2, src.width, h)
+        }
+        else -> src
+    }
+    return android.graphics.Bitmap.createScaledBitmap(cropped, viewW, viewH, true)
 }
 
 private fun colorFilter(color: Int, mode: BlendModeCompat = BlendModeCompat.MODULATE): ColorFilter {
