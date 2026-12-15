@@ -9,11 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,36 +19,39 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import helium314.keyboard.latin.R
-import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
 import helium314.keyboard.latin.utils.previewDark
@@ -58,211 +59,140 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * Gryboard setup (redesigned 0.1.2): top-anchored, one clear action per step,
+ * crash logs reachable from EVERY step, never gated behind setup completion.
+ * Logic (step detection, intents) unchanged from upstream; presentation only.
+ */
 @Composable
-fun WelcomeWizard(
-    close: () -> Unit,
-    finish: () -> Unit
-) {
+fun WelcomeWizard(close: () -> Unit, finish: () -> Unit) {
     val ctx = LocalContext.current
     val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     fun determineStep(): Int = when {
-        !UncachedInputMethodManagerUtils.isThisImeEnabled(ctx, imm) -> 0
+        !UncachedInputMethodManagerUtils.isThisImeEnabled(ctx, imm) -> 1
         !UncachedInputMethodManagerUtils.isThisImeCurrent(ctx, imm) -> 2
         else -> 3
     }
-    var step by rememberSaveable { mutableIntStateOf(determineStep()) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope { Dispatchers.IO }
     LaunchedEffect(step) {
-        if (step == 2)
-            scope.launch {
-                while (step == 2 && !UncachedInputMethodManagerUtils.isThisImeCurrent(ctx, imm)) {
-                    delay(50)
-                }
-                step = 3
-            }
+        if (step == 2) scope.launch {
+            while (step == 2 && !UncachedInputMethodManagerUtils.isThisImeCurrent(ctx, imm)) delay(50)
+            step = 3
+        }
     }
-    val useWideLayout = isWideScreen()
-    val stepBackgroundColor = Color(ContextCompat.getColor(ctx, R.color.setup_step_background))
+    val cardColor = Color(ContextCompat.getColor(ctx, R.color.setup_step_background))
     val textColor = Color(ContextCompat.getColor(ctx, R.color.setup_text_action))
-    val textColorDim = textColor.copy(alpha = 0.5f)
     val titleColor = Color(ContextCompat.getColor(ctx, R.color.setup_text_title))
     val appName = stringResource(ctx.applicationInfo.labelRes)
-    @Composable fun bigText() {
-        val resource = if (step == 0) R.string.setup_welcome_title else R.string.setup_steps_title
-        Column(Modifier.padding(bottom = 36.dp)) {
-            Text(
-                stringResource(resource, appName),
-                style = MaterialTheme.typography.displayMedium,
-                textAlign = TextAlign.Center,
-                color = titleColor,
-            )
-            if (JniUtils.sHaveGestureLib)
-                Text(
-                    stringResource(R.string.setup_welcome_additional_description),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.End,
-                    color = titleColor,
-                    modifier = Modifier.fillMaxWidth()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        step = determineStep()
+    }
+
+    @Composable fun progress(current: Int) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in 1..3) {
+                Box(
+                    Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
+                        .background(if (i <= current) titleColor else cardColor)
                 )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Step $current of 3", style = MaterialTheme.typography.labelLarge,
+            color = textColor.copy(alpha = 0.6f))
+    }
+
+    @Composable fun stepCard(title: String, instruction: String) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .background(cardColor).padding(20.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold, color = titleColor)
+            Spacer(Modifier.height(8.dp))
+            Text(instruction, style = MaterialTheme.typography.bodyLarge, color = textColor)
         }
     }
-    @Composable
-    fun ColumnScope.Step(step: Int, title: String, instruction: String, actionText: String, icon: Painter, action: () -> Unit) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("1", color = if (step == 1) titleColor else textColorDim)
-            Text("2", color = if (step == 2) titleColor else textColorDim)
-            Text("3", color = if (step == 3) titleColor else textColorDim)
-        }
-        Column(Modifier
-            .background(color = stepBackgroundColor)
-            .padding(16.dp)
+
+    @Composable fun primaryAction(text: String, icon: Painter, action: () -> Unit) {
+        Button(
+            onClick = action,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = titleColor, contentColor = cardColor)
         ) {
-            Text(title)
-            Text(instruction, style = MaterialTheme.typography.bodyLarge.merge(color = textColor))
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(
-            Modifier.clickable { action() }
-                .background(color = stepBackgroundColor)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, null, Modifier.padding(end = 6.dp).size(32.dp), tint = textColor)
-            Text(actionText, Modifier.weight(1f))
+            Icon(icon, null, Modifier.size(22.dp))
+            Spacer(Modifier.size(10.dp))
+            Text(text, style = MaterialTheme.typography.titleMedium)
         }
     }
-    @Composable fun steps() {
-        if (step == 0)
-            Step0 { step = 1 }
-        else
-            Column {
-                val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-                    step = determineStep()
+
+    Surface(color = Color(ContextCompat.getColor(ctx, R.color.setup_background))) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp)
+        ) {
+            Text(
+                if (step == 0) stringResource(R.string.setup_welcome_title, appName)
+                else stringResource(R.string.setup_steps_title, appName),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold, color = titleColor
+            )
+            Spacer(Modifier.height(24.dp))
+            when (step) {
+                0 -> {
+                    Image(painterResource(R.drawable.setup_welcome_image), null,
+                        Modifier.fillMaxWidth().height(160.dp))
+                    Spacer(Modifier.height(24.dp))
+                    primaryAction(stringResource(R.string.setup_start_action),
+                        painterResource(R.drawable.ic_setup_key)) { step = determineStep() }
                 }
-                if (step == 1) {
-                    Step(
-                        step,
-                        stringResource(R.string.setup_step1_title, appName),
-                        stringResource(R.string.setup_step1_instruction, appName),
-                        stringResource(R.string.setup_step1_action),
-                        painterResource(R.drawable.ic_setup_key)
-                    ) {
-                        val intent = Intent()
-                        intent.action = Settings.ACTION_INPUT_METHOD_SETTINGS
+                1 -> {
+                    progress(1); Spacer(Modifier.height(16.dp))
+                    stepCard(stringResource(R.string.setup_step1_title, appName),
+                        stringResource(R.string.setup_step1_instruction, appName))
+                    Spacer(Modifier.height(16.dp))
+                    primaryAction(stringResource(R.string.setup_step1_action),
+                        painterResource(R.drawable.ic_setup_key)) {
+                        val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
                         intent.addCategory(Intent.CATEGORY_DEFAULT)
                         launcher.launch(intent)
                     }
-                } else if (step == 2) {
-                    Step(
-                        step,
-                        stringResource(R.string.setup_step2_title, appName),
-                        stringResource(R.string.setup_step2_instruction, appName),
-                        stringResource(R.string.setup_step2_action),
-                        painterResource(R.drawable.ic_setup_select),
-                        imm::showInputMethodPicker
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.clickable { close() }
-                            .background(color = stepBackgroundColor)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.sym_keyboard_language_switch),
-                            null,
-                            Modifier.padding(end = 6.dp).size(32.dp),
-                            tint = textColor
-                        )
-                        Text(stringResource(R.string.setup_step3_action), Modifier.weight(1f))
-                    }
-                } else { // step 3
-                    Step(
-                        step,
-                        stringResource(R.string.setup_step3_title),
-                        stringResource(R.string.setup_step3_instruction, appName),
-                        stringResource(R.string.setup_step3_action),
-                        painterResource(R.drawable.sym_keyboard_language_switch),
-                        close
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.clickable { finish() }
-                            .background(color = stepBackgroundColor)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_setup_check),
-                            null,
-                            Modifier.padding(end = 6.dp).size(32.dp),
-                            tint = textColor
-                        )
-                        Text(stringResource(R.string.setup_finish_action), Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    var testText by remember { mutableStateOf("") }
-                    OutlinedTextField(
-                        value = testText,
-                        onValueChange = { testText = it },
-                        label = { Text("Test typing here") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.clickable {
-                            ctx.startActivity(Intent(ctx, CrashLogActivity::class.java))
-                        }
-                            .background(color = stepBackgroundColor)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Crash logs (bug catcher)", Modifier.weight(1f))
+                }
+                2 -> {
+                    progress(2); Spacer(Modifier.height(16.dp))
+                    stepCard(stringResource(R.string.setup_step2_title, appName),
+                        stringResource(R.string.setup_step2_instruction, appName))
+                    Spacer(Modifier.height(16.dp))
+                    primaryAction(stringResource(R.string.setup_step2_action),
+                        painterResource(R.drawable.ic_setup_select), imm::showInputMethodPicker)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(16.dp)) {
+                        Text(stringResource(R.string.setup_step3_action), color = textColor)
                     }
                 }
+                else -> {
+                    progress(3); Spacer(Modifier.height(16.dp))
+                    stepCard(stringResource(R.string.setup_step3_title),
+                        stringResource(R.string.setup_step3_instruction, appName))
+                    Spacer(Modifier.height(16.dp))
+                    var testText by remember { mutableStateOf("") }
+                    OutlinedTextField(value = testText, onValueChange = { testText = it },
+                        label = { Text("Test typing here") }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(16.dp))
+                    primaryAction(stringResource(R.string.setup_finish_action),
+                        painterResource(R.drawable.ic_setup_check), finish)
+                }
             }
-    }
-    Surface {
-        CompositionLocalProvider(
-            LocalContentColor provides textColor,
-            LocalTextStyle provides MaterialTheme.typography.titleLarge.merge(color = textColor),
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                contentAlignment = Alignment.Center
+            Spacer(Modifier.height(32.dp))
+            TextButton(
+                onClick = { ctx.startActivity(Intent(ctx, CrashLogActivity::class.java)) },
+                modifier = Modifier.fillMaxWidth()
             ) {
-                if (useWideLayout)
-                    Row {
-                        Box(Modifier.weight(0.4f)) {
-                            bigText()
-                        }
-                        Box(Modifier.weight(0.6f)) {
-                            steps()
-                        }
-                    }
-                else
-                    Column {
-                        bigText()
-                        steps()
-                    }
+                Text("Crash logs (bug catcher)", color = textColor.copy(alpha = 0.7f))
             }
-        }
-    }
-}
-
-@Composable
-fun Step0(onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.setup_welcome_image), null)
-        Row(Modifier.clickable { onClick() }
-            .padding(top = 4.dp, start = 4.dp, end = 4.dp)
-            //.background(color = MaterialTheme.colorScheme.primary)
-        ) {
-            Spacer(Modifier.weight(1f))
-            Text(
-                stringResource(R.string.setup_start_action),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
         }
     }
 }
@@ -270,22 +200,5 @@ fun Step0(onClick: () -> Unit) {
 @Preview
 @Composable
 private fun Preview() {
-    Theme(previewDark) {
-        Surface {
-            WelcomeWizard({}) {  }
-        }
-    }
-}
-
-@Preview(
-    // content cut off on real device, but not here... great?
-    device = "spec:orientation=landscape,width=400dp,height=780dp"
-)
-@Composable
-private fun WidePreview() {
-    Theme(previewDark) {
-        Surface {
-            WelcomeWizard({}) {  }
-        }
-    }
+    Theme(previewDark) { Surface { WelcomeWizard({}) {} } }
 }

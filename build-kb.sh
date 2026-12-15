@@ -49,7 +49,7 @@ open(sys.argv[2],'w').write(t)
 PY
 "$BT/aapt2" link --auto-add-overlay -o "$W/base.apk" -I "$AJAR" --manifest "$W/AndroidManifest.xml" \
   --java "$W/gen" --custom-package helium314.keyboard.latin --extra-packages "$PKGS" \
-  --min-sdk-version 21 --target-sdk-version 36 --version-code 2 --version-name 0.1.1 \
+  --min-sdk-version 21 --target-sdk-version 36 --version-code 3 --version-name 0.1.2 \
   --output-text-symbols "$W/symbols.txt" \
   -A "$PROJ/assets" \
   "$W"/res-compiled/*.zip 2>"$W/link.err" || { tail -30 "$W/link.err"; exit 1; }
@@ -150,14 +150,14 @@ public final class BuildConfig {
   public static final boolean DEBUG = true;
   public static final String APPLICATION_ID = "com.grimm.keyboard";
   public static final String BUILD_TYPE = "debugNoMinify";
-  public static final int VERSION_CODE = 2;
-  public static final String VERSION_NAME = "0.1.1";
+  public static final int VERSION_CODE = 3;
+  public static final String VERSION_NAME = "0.1.2";
 }
 EOF
 
 echo "== 4. kotlinc =="
 CP="$AJAR"
-for j in "$W"/aars/*/classes.jar "$LIBS"/*.jar; do [ -e "$j" ] && CP="$CP:$j"; done
+for j in "$W"/aars/*/classes.jar "$W"/aars/*/libs/*.jar "$LIBS"/*.jar; do [ -e "$j" ] && CP="$CP:$j"; done
 CP="$CP:$STDLIB"
 find "$PROJ/java" \( -name '*.kt' -o -name '*.java' \) > "$W/sources.txt"
 find "$W/gen" -name 'R.java' >> "$W/sources.txt"
@@ -174,7 +174,7 @@ echo "classes: $(find "$W/classes" -name '*.class'|wc -l)"
 
 echo "== 5. javac (R + java sources) =="
 JCP="$AJAR:$W/classes:$STDLIB"
-for j in "$W"/aars/*/classes.jar "$LIBS"/*.jar; do [ -e "$j" ] && JCP="$JCP:$j"; done
+for j in "$W"/aars/*/classes.jar "$W"/aars/*/libs/*.jar "$LIBS"/*.jar; do [ -e "$j" ] && JCP="$JCP:$j"; done
 javac -nowarn -cp "$JCP" -d "$W/classes" \
   $(find "$W/gen" -name 'R.java') $(find "$W/gen-src" -name '*.java') \
   $(find "$PROJ/java" -name '*.java') > "$W/javac.log" 2>&1 || { grep -E "error" "$W/javac.log"|head -30; exit 1; }
@@ -183,7 +183,7 @@ echo "javac ok; classes: $(find "$W/classes" -name '*.class'|wc -l)"
 echo "== 6. d8 =="
 (cd "$W/classes" && jar cf "$W/app-classes.jar" .)
 DEXIN="$W/app-classes.jar"
-for j in "$W"/aars/*/classes.jar "$LIBS"/*.jar; do [ -e "$j" ] && DEXIN="$DEXIN $j"; done
+for j in "$W"/aars/*/classes.jar "$W"/aars/*/libs/*.jar "$LIBS"/*.jar; do [ -e "$j" ] && DEXIN="$DEXIN $j"; done
 DEXIN="$DEXIN $STDLIB"
 java -Xmx2560m -XX:+UseSerialGC -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
   --min-api 21 --lib "$AJAR" --output "$W/dex" $DEXIN > "$W/d8.log" 2>&1 || { tail -30 "$W/d8.log"; exit 1; }
@@ -206,13 +206,14 @@ done
 rm -rf "$W/nostage"; mkdir -p "$W/nostage/lib/arm64-v8a"
 cp "$PROJ/libs/arm64-v8a/libjni_latinime.so" "$W/nostage/lib/arm64-v8a/"
 for d in "$W"/aars/*/; do
-  if [ -f "$d/jni/arm64-v8a/libc++_shared.so" ]; then cp "$d/jni/arm64-v8a/"*.so "$W/nostage/lib/arm64-v8a/" 2>/dev/null; fi
+  if [ -d "$d/jni/arm64-v8a" ]; then cp "$d/jni/arm64-v8a/"*.so "$W/nostage/lib/arm64-v8a/" 2>/dev/null; fi
 done
+ls "$W/nostage/lib/arm64-v8a/"
 (cd "$W/nostage" && zip -q -0 -r "$W/unsigned.apk" lib)
 "$BT/zipalign" -f -p 4 "$W/unsigned.apk" "$W/aligned.apk" || exit 1
 "$BT/apksigner" sign --ks "$HOME/workspace/myu-build/debug.keystore" \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$KB/Gryboard-0.1.1.apk" "$W/aligned.apk" || exit 1
-ls -lh "$KB/Gryboard-0.1.1.apk"
-"$BT/aapt2" dump badging "$KB/Gryboard-0.1.1.apk" | head -8
-"$BT/apksigner" verify "$KB/Gryboard-0.1.1.apk" && echo SIGN-OK
+  --out "$KB/Gryboard-0.1.2.apk" "$W/aligned.apk" || exit 1
+ls -lh "$KB/Gryboard-0.1.2.apk"
+"$BT/aapt2" dump badging "$KB/Gryboard-0.1.2.apk" | head -8
+"$BT/apksigner" verify "$KB/Gryboard-0.1.2.apk" && echo SIGN-OK

@@ -11,7 +11,7 @@
 
     <!-- Color resources for setup wizard, tutorial and settings -->
     <color name="accent">@color/highlight_color_lxx_dark</color>
-    <color name="setup_background">#FF303030</color>
+    <color name="setup_background">#FF000000</color>
     <color name="setup_step_background">#FF222222</color>
     <color name="setup_text_title">#FFFFFFFF</color>
     <color name="setup_text_action">#FFFFFFFF</color>
