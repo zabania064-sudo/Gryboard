@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashCatcher.install(this)
         app = this
         val ctx: Context = this
         DebugFlags.init(this) // needed by several other inits, so do it first

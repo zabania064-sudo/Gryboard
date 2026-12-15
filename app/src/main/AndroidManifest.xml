@@ -90,6 +90,24 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
             android:theme="@style/TransparentActivityTheme" android:excludeFromRecents="true" android:noHistory="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysVisible" android:configChanges="orientation|screenSize"/>
 
+        <activity android:name="helium314.keyboard.settings.CrashLogActivity"
+                android:label="Gryboard crash logs"
+                android:exported="false" />
+
+        <!-- AndroidX Startup provider: normally merged from library manifests;
+             manual pipeline must declare it explicitly or emoji2/lifecycle init dies -->
+        <provider android:name="androidx.startup.InitializationProvider"
+                android:authorities="com.grimm.keyboard.androidx-startup"
+                android:exported="false"
+                tools:node="merge">
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                    android:value="androidx.startup" />
+            <meta-data android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+                    android:value="androidx.startup" />
+            <meta-data android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+                    android:value="androidx.startup" />
+        </provider>
+
         <!-- Broadcast receivers -->
         <receiver android:name="SystemBroadcastReceiver"
                 android:exported="true">

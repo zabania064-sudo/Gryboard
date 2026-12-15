@@ -19,8 +19,14 @@ ls "$W/aars" | wc -l; ls "$LIBS"/*.jar 2>/dev/null | wc -l
 
 # duplicate string/autofill in compose-ui vs androidx.autofill: drop ui copy
 grep -rl 'name="autofill"' "$W"/aars/ui-android-*/res/ 2>/dev/null | xargs -r sed -i '/name="autofill"/d'
-echo "== 2. aapt2 compile =="
-"$BT/aapt2" compile --dir "$PROJ/res" -o "$W/res-compiled/app.zip" || exit 1
+echo "== 2. aapt2 compile (filtered res: English-only, strip locale values) =="
+mkdir -p "$W/res-src"
+cp -r "$PROJ/res/." "$W/res-src/"
+for d in "$W"/res-src/values-*; do
+  b=$(basename "$d")
+  case "$b" in values-night|values-night-v31|values-v*|values-sw*dp|values-sw*dp-land|values-land|values-port) ;; values-*) rm -rf "$d";; esac
+done
+"$BT/aapt2" compile --dir "$W/res-src" -o "$W/res-compiled/app.zip" || exit 1
 for d in "$W"/aars/*/; do n=$(basename "$d")
   if [ -d "$d/res" ] && [ -n "$(ls -A "$d/res" 2>/dev/null)" ]; then
     "$BT/aapt2" compile --dir "$d/res" -o "$W/res-compiled/$n.zip" 2>"$W/res-$n.err" || echo "WARN res $n"
@@ -43,7 +49,7 @@ open(sys.argv[2],'w').write(t)
 PY
 "$BT/aapt2" link --auto-add-overlay -o "$W/base.apk" -I "$AJAR" --manifest "$W/AndroidManifest.xml" \
   --java "$W/gen" --custom-package helium314.keyboard.latin --extra-packages "$PKGS" \
-  --min-sdk-version 21 --target-sdk-version 36 --version-code 1 --version-name 0.1.0 \
+  --min-sdk-version 21 --target-sdk-version 36 --version-code 2 --version-name 0.1.1 \
   --output-text-symbols "$W/symbols.txt" \
   -A "$PROJ/assets" \
   "$W"/res-compiled/*.zip 2>"$W/link.err" || { tail -30 "$W/link.err"; exit 1; }
@@ -144,8 +150,8 @@ public final class BuildConfig {
   public static final boolean DEBUG = true;
   public static final String APPLICATION_ID = "com.grimm.keyboard";
   public static final String BUILD_TYPE = "debugNoMinify";
-  public static final int VERSION_CODE = 1;
-  public static final String VERSION_NAME = "0.1.0";
+  public static final int VERSION_CODE = 2;
+  public static final String VERSION_NAME = "0.1.1";
 }
 EOF
 
@@ -186,6 +192,13 @@ ls -la "$W/dex"
 echo "== 7. package =="
 cp "$W/base.apk" "$W/unsigned.apk"
 (cd "$W/dex" && zip -q "$W/unsigned.apk" classes*.dex)
+# jar/AAR resources d8 does not carry: META-INF/services (coroutines MainDispatcherFactory!)
+mkdir -p "$W/jarres/META-INF/services"
+for j in "$LIBS"/*.jar "$W"/aars/*/classes.jar; do
+  [ -e "$j" ] && (cd "$W/jarres" && unzip -q -o "$j" 'META-INF/services/*' 2>/dev/null)
+done
+ls "$W/jarres/META-INF/services/"
+(cd "$W/jarres" && zip -q -r "$W/unsigned.apk" META-INF)
 # library assets + jni
 for d in "$W"/aars/*/; do
   if [ -d "$d/assets" ] && [ -n "$(ls -A "$d/assets" 2>/dev/null)" ]; then (cd "$d" && zip -q -r "$W/unsigned.apk" assets); fi
@@ -199,7 +212,7 @@ done
 "$BT/zipalign" -f -p 4 "$W/unsigned.apk" "$W/aligned.apk" || exit 1
 "$BT/apksigner" sign --ks "$HOME/workspace/myu-build/debug.keystore" \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$KB/Gryboard-0.1.0.apk" "$W/aligned.apk" || exit 1
-ls -lh "$KB/Gryboard-0.1.0.apk"
-"$BT/aapt2" dump badging "$KB/Gryboard-0.1.0.apk" | head -8
-"$BT/apksigner" verify "$KB/Gryboard-0.1.0.apk" && echo SIGN-OK
+  --out "$KB/Gryboard-0.1.1.apk" "$W/aligned.apk" || exit 1
+ls -lh "$KB/Gryboard-0.1.1.apk"
+"$BT/aapt2" dump badging "$KB/Gryboard-0.1.1.apk" | head -8
+"$BT/apksigner" verify "$KB/Gryboard-0.1.1.apk" && echo SIGN-OK
