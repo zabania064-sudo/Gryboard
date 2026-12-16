@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -51,21 +52,23 @@ fun StickersScreen(onClickBack: () -> Unit) {
     var editing by remember { mutableStateOf<Sticker?>(null) }
     var status by remember { mutableStateOf("") }
 
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val data = result.data ?: return@rememberLauncherForActivityResult
-        val uris = mutableListOf<android.net.Uri>()
-        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
-        data.data?.let { if (uris.isEmpty()) uris.add(it) }
+    fun importUris(uris: List<android.net.Uri>) {
         var added = 0
         uris.forEach { uri -> if (StickerStore.import(ctx, uri, pack) != null) added++ }
         stickers = StickerStore.load(ctx)
         status = if (added > 0) "Added $added sticker(s) to \"$pack\". " +
             "In the keyboard: chevron left of predictions, then Stickers."
-        else "Nothing imported. Pick images or GIFs."
+        else "Nothing imported. Pick PNG, JPG, WEBP or GIF images."
     }
+    // v0.2.7: system photo picker first. The old ACTION_OPEN_DOCUMENT route
+    // on ColorOS filtered the gallery down to GIFs only, so static PNG/JPG
+    // emoji could not even be selected. Photo picker shows all images.
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(50)
+    ) { uris -> if (uris.isNotEmpty()) importUris(uris) }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> if (uris.isNotEmpty()) importUris(uris) }
 
     SearchSettingsScreen(
         onClickBack = onClickBack,
@@ -73,7 +76,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
         settings = emptyList(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Discord-style packs, stored only on this phone. " +
+            Text("Discord-style packs, stored only on this phone. PNG, JPG, WEBP and GIF all work. " +
                 "Animated GIFs send as rich content where the app supports it, clipboard fallback otherwise.")
             OutlinedTextField(
                 value = pack, onValueChange = { pack = it },
@@ -81,13 +84,16 @@ fun StickersScreen(onClickBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
             )
             Button(onClick = {
-                picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/png", "image/jpeg", "image/gif", "image/webp"))
-                })
+                photoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
             }) { Text("Import images / GIFs") }
+            TextButton(onClick = {
+                filePicker.launch(arrayOf(
+                    "image/png", "image/jpeg", "image/gif", "image/webp",
+                    "image/bmp", "image/x-ms-bmp", "image/heic", "image/heif",
+                ))
+            }) { Text("Browse files instead (PNG / JPG / WEBP / GIF / BMP)") }
             if (status.isNotEmpty()) Text(status)
             OutlinedTextField(
                 value = query, onValueChange = { query = it },

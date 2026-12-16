@@ -4,6 +4,8 @@ package helium314.keyboard.latin
 import android.content.ClipDescription
 import android.content.Context
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.InputContentInfoCompat
@@ -67,31 +69,70 @@ object StickerStore {
     fun sanitizeShortcode(raw: String): String =
         raw.lowercase().replace(Regex("[^a-z0-9_]+"), "_").trim('_').ifEmpty { "sticker" }
 
-    /** Import one image/GIF. Returns the sticker, or null on failure. */
+    private fun sniffMime(bytes: ByteArray): String? {
+        fun starts(vararg b: Int) = bytes.size >= b.size && b.indices.all { bytes[it] == b[it].toByte() }
+        return when {
+            starts(0x89, 0x50, 0x4E, 0x47) -> "image/png"
+            starts(0xFF, 0xD8, 0xFF) -> "image/jpeg"
+            starts(0x47, 0x49, 0x46, 0x38) -> "image/gif" // GIF8
+            starts(0x42, 0x4D) -> "image/bmp" // BM
+            bytes.size >= 12 && String(bytes, 0, 4) == "RIFF" && String(bytes, 8, 4) == "WEBP" -> "image/webp"
+            bytes.size >= 12 && String(bytes, 4, 4) == "ftyp" &&
+                String(bytes, 8, 4) in listOf("heic", "heix", "hevc", "mif1", "avif") -> "image/heic"
+            else -> null
+        }
+    }
+
+    /**
+     * Import one static image or GIF. v0.2.7: trust magic bytes over the
+     * provider mime (ColorOS/gallery providers mislabel or omit it, which
+     * made PNG/JPG emoji look unimportable while GIFs worked). BMP/HEIC are
+     * decoded and re-encoded to PNG so commitContent gets a mime every
+     * receiving app accepts; PNG/JPG/WEBP/GIF keep original bytes (GIF and
+     * animated WEBP stay animated).
+     */
     @Synchronized
     fun import(context: Context, uri: Uri, pack: String, shortcodeHint: String? = null): Sticker? {
-        val mime = context.contentResolver.getType(uri) ?: "image/png"
-        if (!mime.startsWith("image/")) return null
+        val providerMime = context.contentResolver.getType(uri)?.lowercase()
         val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
             if (c.moveToFirst()) {
                 val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (i >= 0) c.getString(i) else null
             } else null
         }
-        val ext = when {
-            mime == "image/gif" -> "gif"
-            mime == "image/jpeg" -> "jpg"
-            mime == "image/webp" -> "webp"
-            else -> "png"
+        val bytes = try {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: Exception) { null } ?: return null
+        if (bytes.isEmpty()) return null
+        val extMime = when (displayName?.substringAfterLast('.', "")?.lowercase()) {
+            "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "gif" -> "image/gif"
+            "webp" -> "image/webp"; "bmp" -> "image/bmp"; "heic", "heif" -> "image/heic"
+            else -> null
+        }
+        var mime = sniffMime(bytes) ?: providerMime?.takeIf { it.startsWith("image/") } ?: extMime
+            ?: return null
+        if (mime == "image/jpg") mime = "image/jpeg"
+        if (mime == "image/x-ms-bmp") mime = "image/bmp"
+        // Validate static images actually decode (GIF header already sniffed).
+        var outBytes = bytes
+        var ext = when (mime) {
+            "image/gif" -> "gif"; "image/jpeg" -> "jpg"; "image/webp" -> "webp"
+            "image/bmp" -> "bmp"; else -> "png"
+        }
+        if (mime == "image/bmp" || mime == "image/heic") {
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val baos = java.io.ByteArrayOutputStream()
+            if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)) return null
+            outBytes = baos.toByteArray(); mime = "image/png"; ext = "png"
+        } else if (mime != "image/gif") {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
         }
         val id = UUID.randomUUID().toString().take(12)
         val fileName = "$id.$ext"
         val dest = File(dir(context), fileName)
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { input.copyTo(it) }
-            } ?: return null
-        } catch (e: Exception) { dest.delete(); return null }
+        try { dest.writeBytes(outBytes) } catch (e: Exception) { dest.delete(); return null }
         if (dest.length() == 0L) { dest.delete(); return null }
         val base = shortcodeHint ?: displayName?.substringBeforeLast('.') ?: "sticker"
         val existing = load(context)

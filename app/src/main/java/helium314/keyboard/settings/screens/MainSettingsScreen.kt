@@ -84,7 +84,7 @@ fun MainSettingsScreen(
                 ) { NextScreenIcon() }
                 Preference(
                     name = "Emoji",
-                    description = "Custom emoji & stickers: packs, :shortcodes:, import GIFs",
+                    description = "Custom emoji & stickers: packs, :shortcodes:, import images and GIFs",
                     onClick = onClickStickers,
                     icon = R.drawable.ic_settings_appearance
                 ) { NextScreenIcon() }
