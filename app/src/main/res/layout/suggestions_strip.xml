@@ -26,6 +26,15 @@
             android:gravity="center_horizontal"
             android:hapticFeedbackEnabled="false"
             android:soundEffectsEnabled="false" />
+        <!-- Gryboard v0.2.6: inline toolbar swaps into prediction strip place -->
+        <LinearLayout
+            android:id="@+id/toolbar_inline"
+            android:orientation="horizontal"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:visibility="gone" />
     </LinearLayout>
     <!-- hidden holder: toolbar views live here, reparented into upward popup -->
     <LinearLayout

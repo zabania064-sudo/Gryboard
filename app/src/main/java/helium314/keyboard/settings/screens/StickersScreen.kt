@@ -97,9 +97,9 @@ fun StickersScreen(onClickBack: () -> Unit) {
             val shown = StickerStore.search(stickers, query)
             Text("${shown.size} of ${stickers.size} stickers. Tap one to rename or delete.")
             LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                columns = GridCells.Fixed(6),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(shown, key = { it.id }) { sticker ->
                     Column(
@@ -114,8 +114,8 @@ fun StickersScreen(onClickBack: () -> Unit) {
                         }
                         if (bmp != null) Image(
                             bitmap = bmp.asImageBitmap(), contentDescription = ":${sticker.shortcode}:",
-                            modifier = Modifier.size(64.dp), contentScale = ContentScale.Crop,
-                        ) else Text("GIF", Modifier.size(64.dp).padding(20.dp))
+                            modifier = Modifier.size(44.dp), contentScale = ContentScale.Crop,
+                        ) else Text("GIF", Modifier.size(44.dp).padding(12.dp))
                         Text(":${sticker.shortcode}:", maxLines = 1)
                         Text(sticker.pack, maxLines = 1)
                     }

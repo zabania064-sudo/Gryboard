@@ -100,7 +100,7 @@ object Defaults {
     val PREF_KEY_GAP_SCALE = Array(4) { 0.65f } // Gryboard: tight SwiftKey gaps out of box
     const val PREF_FONT_SCALE = DEFAULT_SIZE_SCALE
     const val PREF_HINT_FONT_SCALE = DEFAULT_SIZE_SCALE
-    const val PREF_EMOJI_FONT_SCALE = DEFAULT_SIZE_SCALE
+    const val PREF_EMOJI_FONT_SCALE = 0.85f // Gryboard v0.2.6 compact emoji
     const val PREF_EMOJI_KEY_FIT = true
     const val PREF_EMOJI_SKIN_TONE = ""
     @JvmField
