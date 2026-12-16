@@ -26,7 +26,10 @@ data class Sticker(
     val shortcode: String,
     val fileName: String,
     val mime: String,
+    val type: String = TYPE_STICKER, // v0.2.8: "emoji" (small inline) vs "sticker" (large)
 ) {
+    val isEmoji get() = type == TYPE_EMOJI
+    companion object { const val TYPE_EMOJI = "emoji"; const val TYPE_STICKER = "sticker" }
     fun file(context: Context) = File(StickerStore.dir(context), fileName)
     fun contentInfo(context: Context): InputContentInfoCompat {
         val uri = FileProvider.getUriForFile(
@@ -50,7 +53,8 @@ object StickerStore {
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 Sticker(
                     o.optString("id"), o.optString("pack", "My stickers"),
-                    o.optString("shortcode"), o.optString("file"), o.optString("mime", "image/png")
+                    o.optString("shortcode"), o.optString("file"), o.optString("mime", "image/png"),
+                    o.optString("type", Sticker.TYPE_STICKER).takeIf { it == Sticker.TYPE_EMOJI } ?: Sticker.TYPE_STICKER
                 ).takeIf { it.id.isNotEmpty() && it.file(context).exists() }
             }
         } catch (e: Exception) { emptyList() }
@@ -61,7 +65,7 @@ object StickerStore {
         val arr = JSONArray()
         stickers.forEach {
             arr.put(JSONObject().put("id", it.id).put("pack", it.pack)
-                .put("shortcode", it.shortcode).put("file", it.fileName).put("mime", it.mime))
+                .put("shortcode", it.shortcode).put("file", it.fileName).put("mime", it.mime).put("type", it.type))
         }
         indexFile(context).writeText(arr.toString())
     }
@@ -92,7 +96,7 @@ object StickerStore {
      * animated WEBP stay animated).
      */
     @Synchronized
-    fun import(context: Context, uri: Uri, pack: String, shortcodeHint: String? = null): Sticker? {
+    fun import(context: Context, uri: Uri, pack: String, shortcodeHint: String? = null, type: String = Sticker.TYPE_STICKER): Sticker? {
         val providerMime = context.contentResolver.getType(uri)?.lowercase()
         val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
             if (c.moveToFirst()) {
@@ -129,6 +133,18 @@ object StickerStore {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
         }
+        // v0.2.8 emoji = small inline: static images downscaled to max 128px PNG
+        // so they send small like Discord emoji; stickers keep original size.
+        if (type == Sticker.TYPE_EMOJI && mime != "image/gif") {
+            val src = BitmapFactory.decodeByteArray(outBytes, 0, outBytes.size) ?: return null
+            val scale = minOf(1f, 128f / maxOf(src.width, src.height))
+            val small = if (scale < 1f) Bitmap.createScaledBitmap(
+                src, (src.width * scale).toInt().coerceAtLeast(1),
+                (src.height * scale).toInt().coerceAtLeast(1), true) else src
+            val baos = java.io.ByteArrayOutputStream()
+            if (!small.compress(Bitmap.CompressFormat.PNG, 100, baos)) return null
+            outBytes = baos.toByteArray(); mime = "image/png"; ext = "png"
+        }
         val id = UUID.randomUUID().toString().take(12)
         val fileName = "$id.$ext"
         val dest = File(dir(context), fileName)
@@ -138,17 +154,17 @@ object StickerStore {
         val existing = load(context)
         var code = sanitizeShortcode(base)
         if (existing.any { it.shortcode == code }) code = "${code}_$id".take(40)
-        val sticker = Sticker(id, pack.ifBlank { "My stickers" }, code, fileName, mime)
+        val sticker = Sticker(id, pack.ifBlank { if (type == Sticker.TYPE_EMOJI) "My emoji" else "My stickers" }, code, fileName, mime, type)
         save(context, existing + sticker)
         return sticker
     }
 
     @Synchronized
-    fun update(context: Context, sticker: Sticker, pack: String, shortcode: String): List<Sticker> {
+    fun update(context: Context, sticker: Sticker, pack: String, shortcode: String, type: String = sticker.type): List<Sticker> {
         val list = load(context).map {
             if (it.id == sticker.id) it.copy(
                 pack = pack.ifBlank { "My stickers" },
-                shortcode = sanitizeShortcode(shortcode)
+                shortcode = sanitizeShortcode(shortcode), type = type
             ) else it
         }
         save(context, list)

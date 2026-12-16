@@ -243,16 +243,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         toolbarInlineVisible = toolbarVisible
         if (toolbarVisible) {
             if (toolbarInline.childCount == 0) {
-                // word label instead of icon (Grimm)
-                toolbarInline.addView(TextView(context).apply {
-                    text = "Stickers"
-                    setTextColor(Settings.getValues().mColors.get(ColorType.TOOL_BAR_KEY))
-                    textSize = 13f
-                    gravity = android.view.Gravity.CENTER
-                    setPadding(8.dpToPx(resources), 0, 8.dpToPx(resources), 0)
+                // v0.2.8: ICON entry (Grimm), not the "Stickers" word
+                toolbarInline.addView(android.widget.ImageView(context).apply {
+                    setImageResource(R.drawable.ic_emoji_emoticons)
+                    imageTintList = android.content.res.ColorStateList.valueOf(
+                        Settings.getValues().mColors.get(ColorType.TOOL_BAR_KEY))
+                    contentDescription = "Custom emoji and stickers"
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                    setPadding(8.dpToPx(resources), 8.dpToPx(resources), 8.dpToPx(resources), 8.dpToPx(resources))
                     setOnClickListener { setToolbarVisibility(false); showStickerPanel() }
                 }, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+                    44.dpToPx(resources), LinearLayout.LayoutParams.MATCH_PARENT))
                 (toolbarHolder.parent as? ViewGroup)?.removeView(toolbarHolder)
                 toolbarHolder.visibility = VISIBLE
                 toolbarContainer.isVisible = true
@@ -291,6 +292,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             textSize = 14f
             isSingleLine = true
         }
+        var panelTab = helium314.keyboard.latin.Sticker.TYPE_EMOJI
+        val tabRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(tabRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(search, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val gridScroll = android.widget.ScrollView(context)
         val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -299,18 +303,20 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
         fun rebuild(query: String) {
             grid.removeAllViews()
-            val items = StickerStore.search(all, query)
+            val items = StickerStore.search(all.filter { it.type == panelTab }, query)
             if (items.isEmpty()) {
                 grid.addView(TextView(context).apply {
-                    text = if (all.isEmpty())
-                        "No stickers yet. Add them in Gryboard settings, Emoji, Custom emoji and stickers."
+                    text = if (all.none { it.type == panelTab })
+                        if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI)
+                            "No custom emoji yet. Settings, Emoji, Custom emoji and stickers, Emoji tab, Add as Emoji."
+                        else "No stickers yet. Settings, Emoji, Custom emoji and stickers, Stickers tab, Add as Sticker."
                     else "No match for :$query:"
                     setTextColor(Color.WHITE); textSize = 13f
                     setPadding(6.dpToPx(resources), 12.dpToPx(resources), 6.dpToPx(resources), 12.dpToPx(resources))
                 })
                 return
             }
-            items.chunked(6).forEach { rowItems ->
+            items.chunked(if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) 8 else 6).forEach { rowItems ->
                 val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 rowItems.forEach { sticker ->
                     val cell = LinearLayout(context).apply {
@@ -330,7 +336,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                             setImageBitmap(android.graphics.BitmapFactory.decodeFile(sticker.file(context).absolutePath, opts))
                         } catch (e: Exception) { }
                     }
-                    cell.addView(img, LinearLayout.LayoutParams(44.dpToPx(resources), 44.dpToPx(resources)))
+                    val cellDp = if (sticker.isEmoji) 32 else 44
+                    cell.addView(img, LinearLayout.LayoutParams(cellDp.dpToPx(resources), cellDp.dpToPx(resources)))
                     cell.addView(TextView(context).apply {
                         text = ":${sticker.shortcode}:"
                         setTextColor(0xFFD8D0C8.toInt()); textSize = 8.5f
@@ -341,6 +348,21 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 grid.addView(row)
             }
         }
+        lateinit var refreshTabs: () -> Unit
+        fun tabButton(label: String, type: String) = TextView(context).apply {
+            text = label; textSize = 14f; gravity = android.view.Gravity.CENTER
+            setPadding(6.dpToPx(resources), 8.dpToPx(resources), 6.dpToPx(resources), 8.dpToPx(resources))
+            setOnClickListener { panelTab = type; refreshTabs(); rebuild(search.text?.toString() ?: "") }
+        }
+        val emojiTabBtn = tabButton("Emoji", helium314.keyboard.latin.Sticker.TYPE_EMOJI)
+        val stickerTabBtn = tabButton("Stickers", helium314.keyboard.latin.Sticker.TYPE_STICKER)
+        refreshTabs = {
+            emojiTabBtn.setTextColor(if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) Color.WHITE else 0xFF9A9189.toInt())
+            stickerTabBtn.setTextColor(if (panelTab == helium314.keyboard.latin.Sticker.TYPE_STICKER) Color.WHITE else 0xFF9A9189.toInt())
+        }
+        tabRow.addView(emojiTabBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tabRow.addView(stickerTabBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        refreshTabs()
         rebuild("")
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}

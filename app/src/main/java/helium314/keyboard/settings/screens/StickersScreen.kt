@@ -47,17 +47,18 @@ import helium314.keyboard.settings.SearchSettingsScreen
 fun StickersScreen(onClickBack: () -> Unit) {
     val ctx = LocalContext.current
     var stickers by remember { mutableStateOf(StickerStore.load(ctx)) }
-    var pack by remember { mutableStateOf("My stickers") }
+    var tab by remember { mutableStateOf(Sticker.TYPE_EMOJI) }
+    var pack by remember { mutableStateOf("My emoji") }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Sticker?>(null) }
     var status by remember { mutableStateOf("") }
 
     fun importUris(uris: List<android.net.Uri>) {
         var added = 0
-        uris.forEach { uri -> if (StickerStore.import(ctx, uri, pack) != null) added++ }
+        uris.forEach { uri -> if (StickerStore.import(ctx, uri, pack, type = tab) != null) added++ }
         stickers = StickerStore.load(ctx)
-        status = if (added > 0) "Added $added sticker(s) to \"$pack\". " +
-            "In the keyboard: chevron left of predictions, then Stickers."
+        status = if (added > 0) "Added $added ${if (tab == Sticker.TYPE_EMOJI) "emoji" else "sticker(s)"} to \"$pack\". " +
+            "In the keyboard: chevron left of predictions, then the emoji icon."
         else "Nothing imported. Pick PNG, JPG, WEBP or GIF images."
     }
     // v0.2.7: system photo picker first. The old ACTION_OPEN_DOCUMENT route
@@ -76,8 +77,14 @@ fun StickersScreen(onClickBack: () -> Unit) {
         settings = emptyList(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Discord-style packs, stored only on this phone. PNG, JPG, WEBP and GIF all work. " +
-                "Animated GIFs send as rich content where the app supports it, clipboard fallback otherwise.")
+            Text("Emoji = small inline (auto-resized to 128px). Sticker = large, original size. " +
+                "Pick a tab first, then import: imports land in that type. PNG, JPG, WEBP and GIF all work.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tab == Sticker.TYPE_EMOJI) Button(onClick = {}) { Text("Emoji") }
+                else TextButton(onClick = { tab = Sticker.TYPE_EMOJI; pack = "My emoji" }) { Text("Emoji") }
+                if (tab == Sticker.TYPE_STICKER) Button(onClick = {}) { Text("Stickers") }
+                else TextButton(onClick = { tab = Sticker.TYPE_STICKER; pack = "My stickers" }) { Text("Stickers") }
+            }
             OutlinedTextField(
                 value = pack, onValueChange = { pack = it },
                 label = { Text("Pack name for new imports") },
@@ -87,7 +94,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
                 photoPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
-            }) { Text("Import images / GIFs") }
+            }) { Text(if (tab == Sticker.TYPE_EMOJI) "Add as Emoji (small)" else "Add as Sticker (large)") }
             TextButton(onClick = {
                 filePicker.launch(arrayOf(
                     "image/png", "image/jpeg", "image/gif", "image/webp",
@@ -100,10 +107,10 @@ fun StickersScreen(onClickBack: () -> Unit) {
                 label = { Text("Search :shortcode: or pack") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
             )
-            val shown = StickerStore.search(stickers, query)
-            Text("${shown.size} of ${stickers.size} stickers. Tap one to rename or delete.")
+            val shown = StickerStore.search(stickers.filter { it.type == tab }, query)
+            Text("${shown.size} ${if (tab == Sticker.TYPE_EMOJI) "emoji" else "stickers"}. Tap one to rename, move type, or delete.")
             LazyVerticalGrid(
-                columns = GridCells.Fixed(6),
+                columns = GridCells.Fixed(if (tab == Sticker.TYPE_EMOJI) 8 else 6),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -120,7 +127,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
                         }
                         if (bmp != null) Image(
                             bitmap = bmp.asImageBitmap(), contentDescription = ":${sticker.shortcode}:",
-                            modifier = Modifier.size(44.dp), contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(if (sticker.isEmoji) 32.dp else 44.dp), contentScale = ContentScale.Crop,
                         ) else Text("GIF", Modifier.size(44.dp).padding(12.dp))
                         Text(":${sticker.shortcode}:", maxLines = 1)
                         Text(sticker.pack, maxLines = 1)
@@ -133,6 +140,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
     editing?.let { sticker ->
         var code by remember(sticker.id) { mutableStateOf(sticker.shortcode) }
         var packName by remember(sticker.id) { mutableStateOf(sticker.pack) }
+        var editType by remember(sticker.id) { mutableStateOf(sticker.type) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(":${sticker.shortcode}:") },
@@ -140,6 +148,12 @@ fun StickersScreen(onClickBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(code, { code = it }, label = { Text("Shortcode") }, singleLine = true)
                     OutlinedTextField(packName, { packName = it }, label = { Text("Pack") }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (editType == Sticker.TYPE_EMOJI) Button(onClick = {}) { Text("Emoji") }
+                        else TextButton(onClick = { editType = Sticker.TYPE_EMOJI }) { Text("Emoji") }
+                        if (editType == Sticker.TYPE_STICKER) Button(onClick = {}) { Text("Sticker") }
+                        else TextButton(onClick = { editType = Sticker.TYPE_STICKER }) { Text("Sticker") }
+                    }
                 }
             },
             confirmButton = {
@@ -148,7 +162,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
                         stickers = StickerStore.delete(ctx, sticker); editing = null
                     }) { Text("Delete") }
                     TextButton(onClick = {
-                        stickers = StickerStore.update(ctx, sticker, packName, code); editing = null
+                        stickers = StickerStore.update(ctx, sticker, packName, code, editType); editing = null
                     }) { Text("Save") }
                 }
             },
