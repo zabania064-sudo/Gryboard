@@ -316,7 +316,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 })
                 return
             }
-            items.chunked(if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) 8 else 6).forEach { rowItems ->
+            // v0.2.9 unified alignment (emoji + sticker): uniform weighted cells,
+            // fixed cell height, centered image box, label full cell width centered
+            // single-line ellipsized, last row padded so cells never stretch.
+            val cols = if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) 8 else 6
+            val imgDp = if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) 32 else 44
+            val cellHeightDp = imgDp + 18 // image + label line + padding, same every row
+            items.chunked(cols).forEach { rowItems ->
                 val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 rowItems.forEach { sticker ->
                     val cell = LinearLayout(context).apply {
@@ -329,23 +335,31 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                         }
                     }
                     val img = android.widget.ImageView(context).apply {
-                        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                         contentDescription = ":${sticker.shortcode}:"
                         try {
                             val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
                             setImageBitmap(android.graphics.BitmapFactory.decodeFile(sticker.file(context).absolutePath, opts))
                         } catch (e: Exception) { }
                     }
-                    val cellDp = if (sticker.isEmoji) 32 else 44
-                    cell.addView(img, LinearLayout.LayoutParams(cellDp.dpToPx(resources), cellDp.dpToPx(resources)))
+                    cell.addView(img, LinearLayout.LayoutParams(imgDp.dpToPx(resources), imgDp.dpToPx(resources)).apply {
+                        gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    })
                     cell.addView(TextView(context).apply {
                         text = ":${sticker.shortcode}:"
                         setTextColor(0xFFD8D0C8.toInt()); textSize = 8.5f
+                        gravity = android.view.Gravity.CENTER
+                        includeFontPadding = false
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    })
-                    row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                    row.addView(cell, LinearLayout.LayoutParams(0, cellHeightDp.dpToPx(resources), 1f))
                 }
-                grid.addView(row)
+                repeat(cols - rowItems.size) {
+                    row.addView(android.view.View(context),
+                        LinearLayout.LayoutParams(0, cellHeightDp.dpToPx(resources), 1f))
+                }
+                grid.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, cellHeightDp.dpToPx(resources)))
             }
         }
         lateinit var refreshTabs: () -> Unit

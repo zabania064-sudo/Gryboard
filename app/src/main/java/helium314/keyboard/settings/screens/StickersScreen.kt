@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,7 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import helium314.keyboard.latin.Sticker
 import helium314.keyboard.latin.StickerStore
 import helium314.keyboard.settings.SearchSettingsScreen
@@ -115,9 +119,12 @@ fun StickersScreen(onClickBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(shown, key = { it.id }) { sticker ->
+                    // v0.2.9 unified alignment: uniform fixed-height cells, centered
+                    // image box, labels full-width centered single-line ellipsized.
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable { editing = sticker }.padding(4.dp),
+                        modifier = Modifier.clickable { editing = sticker }.padding(4.dp)
+                            .fillMaxWidth().height(if (sticker.isEmoji) 64.dp else 80.dp),
                     ) {
                         val bmp = remember(sticker.id) {
                             try {
@@ -127,10 +134,12 @@ fun StickersScreen(onClickBack: () -> Unit) {
                         }
                         if (bmp != null) Image(
                             bitmap = bmp.asImageBitmap(), contentDescription = ":${sticker.shortcode}:",
-                            modifier = Modifier.size(if (sticker.isEmoji) 32.dp else 44.dp), contentScale = ContentScale.Crop,
-                        ) else Text("GIF", Modifier.size(44.dp).padding(12.dp))
-                        Text(":${sticker.shortcode}:", maxLines = 1)
-                        Text(sticker.pack, maxLines = 1)
+                            modifier = Modifier.size(if (sticker.isEmoji) 32.dp else 44.dp), contentScale = ContentScale.Fit,
+                        ) else Text("GIF", Modifier.size(if (sticker.isEmoji) 32.dp else 44.dp).padding(8.dp), textAlign = TextAlign.Center)
+                        Text(":${sticker.shortcode}:", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center, fontSize = 9.sp, modifier = Modifier.fillMaxWidth())
+                        Text(sticker.pack, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center, fontSize = 8.sp, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
