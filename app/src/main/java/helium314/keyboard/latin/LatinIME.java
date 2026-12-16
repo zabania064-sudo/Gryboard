@@ -1063,6 +1063,11 @@ public class LatinIME extends InputMethodService implements
     }
 
     @Override
+    public void onEmojiText(@NonNull final String text) {
+        onTextInput(text);
+    }
+
+    @Override
     public void onDisplayCompletions(final CompletionInfo[] applicationSpecifiedCompletions) {
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "Received completions:");

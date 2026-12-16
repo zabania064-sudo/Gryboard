@@ -40,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import helium314.keyboard.latin.Sticker
 import helium314.keyboard.latin.StickerStore
+import helium314.keyboard.latin.GifStore
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import helium314.keyboard.settings.SearchSettingsScreen
 
 /**
@@ -77,7 +81,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
 
     SearchSettingsScreen(
         onClickBack = onClickBack,
-        title = "Custom emoji & stickers",
+        title = "Custom emoji, stickers & GIF",
         settings = emptyList(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -88,7 +92,82 @@ fun StickersScreen(onClickBack: () -> Unit) {
                 else TextButton(onClick = { tab = Sticker.TYPE_EMOJI; pack = "My emoji" }) { Text("Emoji") }
                 if (tab == Sticker.TYPE_STICKER) Button(onClick = {}) { Text("Stickers") }
                 else TextButton(onClick = { tab = Sticker.TYPE_STICKER; pack = "My stickers" }) { Text("Stickers") }
+                if (tab == "gif") Button(onClick = {}) { Text("GIF") }
+                else TextButton(onClick = { tab = "gif" }) { Text("GIF") }
+                if (tab == "fav") Button(onClick = {}) { Text("★") }
+                else TextButton(onClick = { tab = "fav" }) { Text("★") }
             }
+            if (tab == "gif") {
+                var klipyKey by remember { mutableStateOf(GifStore.klipyKey(ctx)) }
+                var giphyKey by remember { mutableStateOf(GifStore.giphyKey(ctx)) }
+                var cacheMb by remember { mutableStateOf(GifStore.cacheLimitMb(ctx).toString()) }
+                var gifStatus by remember { mutableStateOf("") }
+                Text("GIF sources, all of them: nekos.best reaction categories work with no key. " +
+                    "Klipy and GIPHY free-text search need your own free API key, paste it here, " +
+                    "stored only on this phone. Local GIFs are your imported GIF stickers. " +
+                    "Internet permission is used only when you open the GIF tab, tap a category, " +
+                    "or submit a search. Typing and prediction stay offline.")
+                OutlinedTextField(klipyKey, { klipyKey = it }, label = { Text("Klipy API key (optional)") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(giphyKey, { giphyKey = it }, label = { Text("GIPHY API key (optional)") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(cacheMb, { cacheMb = it.filter { c -> c.isDigit() } },
+                    label = { Text("GIF cache limit MB (favorites never evicted)") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(onClick = {
+                    GifStore.prefs(ctx).edit()
+                        .putString(GifStore.PREF_KLIPY_KEY, klipyKey.trim())
+                        .putString(GifStore.PREF_GIPHY_KEY, giphyKey.trim())
+                        .putInt(GifStore.PREF_CACHE_MB, cacheMb.toIntOrNull()?.coerceIn(8, 512) ?: 64)
+                        .apply()
+                    gifStatus = "Saved. GIF tab: chevron, then GIF."
+                }) { Text("Save GIF settings") }
+                Text("Cache now: " + (GifStore.cacheSizeBytes(ctx) / 1024 / 1024) + " MB · " +
+                    "★ GIF favorites: " + GifStore.favorites(ctx).size + " · " +
+                    "history: " + GifStore.history(ctx).size + " · " +
+                    "local GIFs: " + GifStore.localGifs(ctx).size)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { GifStore.clearHistory(ctx); gifStatus = "GIF history cleared. Favorites kept." }) {
+                        Text("Clear history") }
+                    TextButton(onClick = { GifStore.trimCache(ctx); gifStatus = "Cache trimmed to limit." }) {
+                        Text("Trim cache") }
+                }
+                if (gifStatus.isNotEmpty()) Text(gifStatus)
+                Text("Long-press any GIF, emoji or sticker in the keyboard panel to ★ favorite it. " +
+                    "History is separate from favorites.")
+            } else if (tab == "fav") {
+                val favStickers = stickers.filter { it.favorite }
+                Text("★ Favorites: " + favStickers.size + " emoji/stickers, " +
+                    GifStore.favorites(ctx).size + " GIFs. Searchable in the keyboard ★ tab. " +
+                    "Long-press in the panel to unstar, or tap below to edit.")
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(6),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(favStickers, key = { it.id }) { sticker ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable { editing = sticker }.padding(4.dp)
+                                .fillMaxWidth().height(80.dp)) {
+                            val bmp = remember(sticker.id) {
+                                try {
+                                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                    BitmapFactory.decodeFile(sticker.file(ctx).absolutePath, opts)
+                                } catch (e: Exception) { null }
+                            }
+                            if (bmp != null) Image(bitmap = bmp.asImageBitmap(),
+                                contentDescription = ":${sticker.shortcode}:",
+                                modifier = Modifier.size(44.dp), contentScale = ContentScale.Fit)
+                            else Text("GIF", Modifier.size(44.dp).padding(8.dp), textAlign = TextAlign.Center)
+                            Text("★:${sticker.shortcode}:", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center, fontSize = 9.sp, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                GifStore.favorites(ctx).forEach { Text("★ GIF · " + it.title + " · " + it.source) }
+            } else {
             OutlinedTextField(
                 value = pack, onValueChange = { pack = it },
                 label = { Text("Pack name for new imports") },
@@ -114,7 +193,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
             val shown = StickerStore.search(stickers.filter { it.type == tab }, query)
             Text("${shown.size} ${if (tab == Sticker.TYPE_EMOJI) "emoji" else "stickers"}. Tap one to rename, move type, or delete.")
             LazyVerticalGrid(
-                columns = GridCells.Fixed(if (tab == Sticker.TYPE_EMOJI) 8 else 6),
+                columns = GridCells.Fixed(if (tab == Sticker.TYPE_EMOJI) 7 else 6),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -124,7 +203,7 @@ fun StickersScreen(onClickBack: () -> Unit) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.clickable { editing = sticker }.padding(4.dp)
-                            .fillMaxWidth().height(if (sticker.isEmoji) 64.dp else 80.dp),
+                            .fillMaxWidth().height(if (sticker.isEmoji) 72.dp else 80.dp),
                     ) {
                         val bmp = remember(sticker.id) {
                             try {
@@ -134,14 +213,15 @@ fun StickersScreen(onClickBack: () -> Unit) {
                         }
                         if (bmp != null) Image(
                             bitmap = bmp.asImageBitmap(), contentDescription = ":${sticker.shortcode}:",
-                            modifier = Modifier.size(if (sticker.isEmoji) 32.dp else 44.dp), contentScale = ContentScale.Fit,
-                        ) else Text("GIF", Modifier.size(if (sticker.isEmoji) 32.dp else 44.dp).padding(8.dp), textAlign = TextAlign.Center)
-                        Text(":${sticker.shortcode}:", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.size(if (sticker.isEmoji) 38.dp else 44.dp), contentScale = ContentScale.Fit,
+                        ) else Text("GIF", Modifier.size(if (sticker.isEmoji) 38.dp else 44.dp).padding(8.dp), textAlign = TextAlign.Center)
+                        Text((if (sticker.favorite) "★" else "") + ":${sticker.shortcode}:", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center, fontSize = 9.sp, modifier = Modifier.fillMaxWidth())
                         Text(sticker.pack, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center, fontSize = 8.sp, modifier = Modifier.fillMaxWidth())
                     }
                 }
+            }
             }
         }
     }
@@ -167,6 +247,9 @@ fun StickersScreen(onClickBack: () -> Unit) {
             },
             confirmButton = {
                 Row {
+                    TextButton(onClick = {
+                        stickers = StickerStore.setFavorite(ctx, sticker, !sticker.favorite); editing = null
+                    }) { Text(if (sticker.favorite) "Unstar" else "★ Star") }
                     TextButton(onClick = {
                         stickers = StickerStore.delete(ctx, sticker); editing = null
                     }) { Text("Delete") }

@@ -6,4 +6,7 @@
     <files-path
         name="sticker_data"
         path="stickers/"/>
+    <files-path
+        name="gif_data"
+        path="gifs/"/>
 </paths>

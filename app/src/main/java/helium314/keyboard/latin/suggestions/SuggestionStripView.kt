@@ -83,6 +83,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         fun removeExternalSuggestions()
         fun onSwipeDownOnToolbar()
         fun onStickerContent(content: androidx.core.view.inputmethod.InputContentInfoCompat)
+        fun onEmojiText(text: String)
     }
 
     private val moreSuggestionsContainer: View
@@ -254,6 +255,15 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                     setOnClickListener { setToolbarVisibility(false); showStickerPanel() }
                 }, LinearLayout.LayoutParams(
                     44.dpToPx(resources), LinearLayout.LayoutParams.MATCH_PARENT))
+                // v0.3.0 GIF icon beside emoji icon in chevron strip
+                toolbarInline.addView(TextView(context).apply {
+                    text = "GIF"; textSize = 13f
+                    gravity = android.view.Gravity.CENTER
+                    setTextColor(Settings.getValues().mColors.get(ColorType.TOOL_BAR_KEY))
+                    contentDescription = "GIF search and favorites"
+                    setOnClickListener { setToolbarVisibility(false); showStickerPanel("gif") }
+                }, LinearLayout.LayoutParams(
+                    44.dpToPx(resources), LinearLayout.LayoutParams.MATCH_PARENT))
                 (toolbarHolder.parent as? ViewGroup)?.removeView(toolbarHolder)
                 toolbarHolder.visibility = VISIBLE
                 toolbarContainer.isVisible = true
@@ -273,10 +283,16 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     private var stickerPopup: PopupWindow? = null
 
-    /** Gryboard v0.2.5: custom emoji/sticker panel, tinted window inside keyboard. */
-    private fun showStickerPanel() {
+    /**
+     * Gryboard panel v0.3.0: Emoji / Stickers / GIF / Favorites tabs in the
+     * same tinted window inside the keyboard (v0.2.5). Locked v0.2.6 strip
+     * surface untouched; v0.2.9 uniform alignment kept, custom emoji a bit
+     * larger (38dp image, 7 cols) per Grimm, not back to oversized v0.2.5.
+     * Long-press any item = star/unstar favorite. GIF network only on
+     * GIF-tab open / category tap / search submit.
+     */
+    private fun showStickerPanel(initialTab: String = helium314.keyboard.latin.Sticker.TYPE_EMOJI) {
         if (windowToken == null) return
-        val all = StickerStore.load(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -291,40 +307,48 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             setHintTextColor(0xFF9A9189.toInt())
             textSize = 14f
             isSingleLine = true
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
         }
-        var panelTab = helium314.keyboard.latin.Sticker.TYPE_EMOJI
+        // tab: emoji | sticker | gif | fav
+        var panelTab = initialTab
         val tabRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val chipScroll = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        chipScroll.addView(chipRow)
+        val status = TextView(context).apply {
+            setTextColor(0xFF9A9189.toInt()); textSize = 11f
+            setPadding(4.dpToPx(resources), 2.dpToPx(resources), 4.dpToPx(resources), 2.dpToPx(resources))
+        }
         root.addView(tabRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(search, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(chipScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val gridScroll = android.widget.ScrollView(context)
         val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         gridScroll.addView(grid)
-        root.addView(gridScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 190.dpToPx(resources)))
+        root.addView(gridScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 220.dpToPx(resources)))
 
-        fun rebuild(query: String) {
+        lateinit var rebuildFn: (String) -> Unit
+        fun toast(msg: String) =
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+
+        fun emptyText(msg: String) {
             grid.removeAllViews()
-            val items = StickerStore.search(all.filter { it.type == panelTab }, query)
-            if (items.isEmpty()) {
-                grid.addView(TextView(context).apply {
-                    text = if (all.none { it.type == panelTab })
-                        if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI)
-                            "No custom emoji yet. Settings, Emoji, Custom emoji and stickers, Emoji tab, Add as Emoji."
-                        else "No stickers yet. Settings, Emoji, Custom emoji and stickers, Stickers tab, Add as Sticker."
-                    else "No match for :$query:"
-                    setTextColor(Color.WHITE); textSize = 13f
-                    setPadding(6.dpToPx(resources), 12.dpToPx(resources), 6.dpToPx(resources), 12.dpToPx(resources))
-                })
-                return
-            }
-            // v0.2.9 unified alignment (emoji + sticker): uniform weighted cells,
-            // fixed cell height, centered image box, label full cell width centered
-            // single-line ellipsized, last row padded so cells never stretch.
-            val cols = if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) 8 else 6
-            val imgDp = if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) 32 else 44
-            val cellHeightDp = imgDp + 18 // image + label line + padding, same every row
+            grid.addView(TextView(context).apply {
+                text = msg; setTextColor(Color.WHITE); textSize = 13f
+                setPadding(6.dpToPx(resources), 12.dpToPx(resources), 6.dpToPx(resources), 12.dpToPx(resources))
+            })
+        }
+
+        // ---- sticker / emoji / favorite-sticker cells (v0.2.9 alignment) ----
+        fun stickerGrid(items: List<helium314.keyboard.latin.Sticker>, emptyMsg: String) {
+            grid.removeAllViews()
+            if (items.isEmpty()) { emptyText(emptyMsg); return }
+            val cols = 7
             items.chunked(cols).forEach { rowItems ->
                 val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 rowItems.forEach { sticker ->
+                    val imgDp = if (sticker.isEmoji) 38 else 44
                     val cell = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = android.view.Gravity.CENTER_HORIZONTAL
@@ -332,6 +356,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                         setOnClickListener {
                             listener.onStickerContent(sticker.contentInfo(context))
                             stickerPopup?.dismiss()
+                        }
+                        setOnLongClickListener {
+                            val nowFav = !sticker.favorite
+                            helium314.keyboard.latin.StickerStore.setFavorite(context, sticker, nowFav)
+                            toast(if (nowFav) "★ :${sticker.shortcode}: favorited" else ":${sticker.shortcode}: unfavorited")
+                            rebuildFn(search.text?.toString() ?: "")
+                            true
                         }
                     }
                     val img = android.widget.ImageView(context).apply {
@@ -346,43 +377,344 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                         gravity = android.view.Gravity.CENTER_HORIZONTAL
                     })
                     cell.addView(TextView(context).apply {
-                        text = ":${sticker.shortcode}:"
+                        text = (if (sticker.favorite) "★" else "") + ":${sticker.shortcode}:"
                         setTextColor(0xFFD8D0C8.toInt()); textSize = 8.5f
                         gravity = android.view.Gravity.CENTER
                         includeFontPadding = false
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-                    row.addView(cell, LinearLayout.LayoutParams(0, cellHeightDp.dpToPx(resources), 1f))
+                    row.addView(cell, LinearLayout.LayoutParams(0, 62.dpToPx(resources), 1f))
                 }
                 repeat(cols - rowItems.size) {
                     row.addView(android.view.View(context),
-                        LinearLayout.LayoutParams(0, cellHeightDp.dpToPx(resources), 1f))
+                        LinearLayout.LayoutParams(0, 62.dpToPx(resources), 1f))
                 }
                 grid.addView(row, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, cellHeightDp.dpToPx(resources)))
+                    LinearLayout.LayoutParams.MATCH_PARENT, 62.dpToPx(resources)))
             }
         }
+
+        // ---- GIF cells ----
+        fun sendGif(item: helium314.keyboard.latin.GifItem) {
+            status.text = "Sending ${item.title}…"
+            Thread {
+                val file = helium314.keyboard.latin.GifStore.downloadToCache(context, item)
+                post {
+                    if (file == null) { status.text = "Download failed. Check connection, tap again."; return@post }
+                    val stored = item.copy(localPath = file.absolutePath)
+                    helium314.keyboard.latin.GifStore.recordUsed(context, stored)
+                    val info = stored.contentInfo(context)
+                    if (info != null) {
+                        listener.onStickerContent(info) // commitContent, clipboard fallback in listener
+                        stickerPopup?.dismiss()
+                    } else status.text = "Could not attach GIF."
+                }
+            }.start()
+        }
+
+        fun gifGrid(items: List<helium314.keyboard.latin.GifItem>, emptyMsg: String) {
+            grid.removeAllViews()
+            if (items.isEmpty()) { emptyText(emptyMsg); return }
+            val cols = 3
+            items.chunked(cols).forEach { rowItems ->
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                rowItems.forEach { item ->
+                    val cell = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = android.view.Gravity.CENTER_HORIZONTAL
+                        setPadding(3.dpToPx(resources), 3.dpToPx(resources), 3.dpToPx(resources), 3.dpToPx(resources))
+                        setOnClickListener { sendGif(item) }
+                        setOnLongClickListener {
+                            val nowFav = !item.favorite
+                            status.text = if (nowFav) "★ Saving favorite…" else "Unfavoriting…"
+                            Thread {
+                                if (item.source == "Local") {
+                                    val sid = item.id.removePrefix("local:")
+                                    helium314.keyboard.latin.StickerStore.load(context)
+                                        .firstOrNull { it.id == sid }?.let {
+                                            helium314.keyboard.latin.StickerStore.setFavorite(context, it, nowFav)
+                                        }
+                                } else {
+                                    helium314.keyboard.latin.GifStore.setFavorite(context, item, nowFav)
+                                }
+                                post {
+                                    toast(if (nowFav) "★ GIF favorited" else "GIF unfavorited")
+                                    rebuildFn(search.text?.toString() ?: "")
+                                }
+                            }.start()
+                            true
+                        }
+                    }
+                    val img = android.widget.ImageView(context).apply {
+                        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                        contentDescription = item.title
+                        setBackgroundColor(0xFF2A2521.toInt())
+                    }
+                    cell.addView(img, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 72.dpToPx(resources)))
+                    cell.addView(TextView(context).apply {
+                        text = (if (item.favorite) "★ " else "") + item.title + " · " + item.source
+                        setTextColor(0xFFD8D0C8.toInt()); textSize = 8.5f
+                        gravity = android.view.Gravity.CENTER
+                        includeFontPadding = false
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                    row.addView(cell, LinearLayout.LayoutParams(0, 92.dpToPx(resources), 1f))
+                    // async preview: local file first, else provider still
+                    Thread {
+                        val bmp = try {
+                            val f = item.file(context)
+                            if (f != null) {
+                                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                                android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+                            } else {
+                                helium314.keyboard.latin.GifStore.fetchPreview(item)?.let { bytes ->
+                                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                }
+                            }
+                        } catch (e: Exception) { null }
+                        if (bmp != null) post { img.setImageBitmap(bmp) }
+                    }.start()
+                }
+                repeat(cols - rowItems.size) {
+                    row.addView(android.view.View(context),
+                        LinearLayout.LayoutParams(0, 92.dpToPx(resources), 1f))
+                }
+                grid.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 92.dpToPx(resources)))
+            }
+        }
+
+        fun loadGifCategory(category: String) {
+            status.text = "nekos.best · $category…"
+            Thread {
+                try {
+                    val items = helium314.keyboard.latin.GifStore.nekosCategory(category)
+                    val favIds = helium314.keyboard.latin.GifStore.favorites(context).map { it.id }.toSet()
+                    post {
+                        status.text = "nekos.best · $category · tap send, long-press ★"
+                        gifGrid(items.map { it.copy(favorite = it.id in favIds) }, "No GIFs returned.")
+                    }
+                } catch (e: Exception) {
+                    post { status.text = "nekos.best failed: ${e.message}" }
+                }
+            }.start()
+        }
+
+        fun gifChips() {
+            chipRow.removeAllViews()
+            fun chip(label: String, action: () -> Unit) {
+                chipRow.addView(TextView(context).apply {
+                    text = label; textSize = 12f; setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        cornerRadius = 12.dpToPx(resources).toFloat(); setColor(0xFF2A2521.toInt())
+                    }
+                    setPadding(10.dpToPx(resources), 5.dpToPx(resources), 10.dpToPx(resources), 5.dpToPx(resources))
+                    setOnClickListener { action() }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 4.dpToPx(resources), 6.dpToPx(resources), 4.dpToPx(resources))
+                })
+            }
+            chip("Recent") {
+                status.text = "History · separate from ★ favorites"
+                gifGrid(helium314.keyboard.latin.GifStore.history(context),
+                    "No GIF history yet. Send one and it lands here.")
+            }
+            chip("Local") {
+                status.text = "Local GIF library (imported)"
+                gifGrid(helium314.keyboard.latin.GifStore.localGifs(context),
+                    "No local GIFs. Import GIFs in Settings, Emoji, Custom emoji and stickers.")
+            }
+            helium314.keyboard.latin.GifStore.NEKOS_CATEGORIES.forEach { cat ->
+                chip(cat) { loadGifCategory(cat) }
+            }
+        }
+
+
+        fun emojiGrid(items: List<helium314.keyboard.latin.EmojiEntry>, emptyMsg: String) {
+            grid.removeAllViews()
+            if (items.isEmpty()) { emptyText(emptyMsg); return }
+            val cols = 8
+            items.chunked(cols).forEach { rowItems ->
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                rowItems.forEach { entry ->
+                    row.addView(TextView(context).apply {
+                        text = entry.emoji; textSize = 26f
+                        gravity = android.view.Gravity.CENTER
+                        contentDescription = entry.name
+                        setOnClickListener {
+                            helium314.keyboard.latin.EmojiData.recordUsed(context, entry)
+                            listener.onEmojiText(entry.emoji)
+                        }
+                        setOnLongClickListener {
+                            val vars = helium314.keyboard.latin.EmojiData.variants(context, entry)
+                            if (vars.size > 1) {
+                                status.text = entry.name.substringBefore(":") + " · skin tones / variants"
+                                emojiGrid(vars, "")
+                            } else status.text = entry.name
+                            true
+                        }
+                    }, LinearLayout.LayoutParams(0, 46.dpToPx(resources), 1f))
+                }
+                repeat(cols - rowItems.size) {
+                    row.addView(android.view.View(context),
+                        LinearLayout.LayoutParams(0, 46.dpToPx(resources), 1f))
+                }
+                grid.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 46.dpToPx(resources)))
+            }
+        }
+
+        fun emojiChips() {
+            chipRow.removeAllViews()
+            fun chip(label: String, action: () -> Unit) {
+                chipRow.addView(TextView(context).apply {
+                    text = label; textSize = 12f; setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        cornerRadius = 12.dpToPx(resources).toFloat(); setColor(0xFF2A2521.toInt())
+                    }
+                    setPadding(10.dpToPx(resources), 5.dpToPx(resources), 10.dpToPx(resources), 5.dpToPx(resources))
+                    setOnClickListener { action() }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 4.dpToPx(resources), 6.dpToPx(resources), 4.dpToPx(resources))
+                })
+            }
+            chip("Recent") {
+                status.text = "Recent emoji"
+                emojiGrid(helium314.keyboard.latin.EmojiData.recent(context),
+                    "No recent emoji yet. Tap any emoji and it lands here.")
+            }
+            helium314.keyboard.latin.EmojiData.groups(context).forEach { group ->
+                chip(group) {
+                    status.text = group + " · long-press = skin tones"
+                    emojiGrid(helium314.keyboard.latin.EmojiData.byGroup(context, group), "Empty.")
+                }
+            }
+        }
+
+        fun rebuild(query: String) {
+            rebuildFn = ::rebuild
+            val all = helium314.keyboard.latin.StickerStore.load(context)
+            chipScroll.visibility = if (panelTab == "gif" || panelTab == "default") VISIBLE else GONE
+            when (panelTab) {
+                "gif" -> {
+                    search.hint = "Search GIFs, enter to search"
+                    if (query.isBlank()) {
+                        status.text = "Tap a reaction, Recent, or Local. Long-press = ★"
+                        gifGrid(helium314.keyboard.latin.GifStore.history(context).ifEmpty {
+                            helium314.keyboard.latin.GifStore.localGifs(context)
+                        }, "Pick a reaction category above, or search.")
+                    }
+                    // non-blank query searches on IME enter only, not per keystroke
+                }
+                "default" -> {
+                    search.hint = "Search emoji by name, e.g. fire, cat, laugh"
+                    emojiChips()
+                    if (query.isBlank()) {
+                        status.text = "All Unicode emoji · search, category, or Recent · long-press = skin tones"
+                        emojiGrid(helium314.keyboard.latin.EmojiData.recent(context).ifEmpty {
+                            helium314.keyboard.latin.EmojiData.byGroup(context, "Smileys & Emotion")
+                        }, "Search above.")
+                    } else {
+                        val results = helium314.keyboard.latin.EmojiData.search(context, query)
+                        status.text = results.size.toString() + " emoji for \"" + query + "\""
+                        emojiGrid(results, "No emoji match \"" + query + "\". Try a simpler word.")
+                    }
+                }
+                "fav" -> {
+                    search.hint = "Search favorites"
+                    status.text = "★ favorites · long-press to unstar"
+                    val q = query.trim().trim(':').lowercase()
+                    val favStickers = all.filter { it.favorite &&
+                        (q.isEmpty() || it.shortcode.contains(q) || it.pack.lowercase().contains(q)) }
+                    val favGifs = helium314.keyboard.latin.GifStore.favorites(context)
+                        .filter { q.isEmpty() || it.title.lowercase().contains(q) }
+                    if (favStickers.isEmpty() && favGifs.isEmpty()) {
+                        emptyText("No favorites yet. Long-press any emoji, sticker or GIF to ★ it.")
+                    } else {
+                        // stickers first in their grid, then GIFs appended below
+                        stickerGrid(favStickers, "")
+                        if (favGifs.isNotEmpty()) {
+                            val keep = ArrayList<View>()
+                            for (i in 0 until grid.childCount) keep.add(grid.getChildAt(i))
+                            gifGrid(favGifs, "")
+                            val gifRows = ArrayList<View>()
+                            for (i in 0 until grid.childCount) gifRows.add(grid.getChildAt(i))
+                            grid.removeAllViews()
+                            keep.forEach { grid.addView(it) }
+                            gifRows.forEach { grid.addView(it) }
+                        }
+                    }
+                }
+                else -> {
+                    search.hint = "Search :shortcode: or pack"
+                    status.text = "Long-press = ★ favorite"
+                    val items = helium314.keyboard.latin.StickerStore.search(
+                        all.filter { it.type == panelTab }, query)
+                    stickerGrid(items, when {
+                        all.none { it.type == panelTab } ->
+                            if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI)
+                                "No custom emoji yet. Settings, Emoji, Custom emoji and stickers, Emoji tab, Add as Emoji."
+                            else "No stickers yet. Settings, Emoji, Custom emoji and stickers, Stickers tab, Add as Sticker."
+                        else -> "No match for :$query:"
+                    })
+                }
+            }
+        }
+
         lateinit var refreshTabs: () -> Unit
-        fun tabButton(label: String, type: String) = TextView(context).apply {
+        fun tabButton(label: String, tab: String) = TextView(context).apply {
             text = label; textSize = 14f; gravity = android.view.Gravity.CENTER
             setPadding(6.dpToPx(resources), 8.dpToPx(resources), 6.dpToPx(resources), 8.dpToPx(resources))
-            setOnClickListener { panelTab = type; refreshTabs(); rebuild(search.text?.toString() ?: "") }
+            setOnClickListener { panelTab = tab; refreshTabs(); rebuild(search.text?.toString() ?: "") }
         }
+        val defaultTabBtn = tabButton("☺", "default")
         val emojiTabBtn = tabButton("Emoji", helium314.keyboard.latin.Sticker.TYPE_EMOJI)
         val stickerTabBtn = tabButton("Stickers", helium314.keyboard.latin.Sticker.TYPE_STICKER)
+        val gifTabBtn = tabButton("GIF", "gif")
+        val favTabBtn = tabButton("★", "fav")
+        val tabBtns = listOf(defaultTabBtn to "default",
+            emojiTabBtn to helium314.keyboard.latin.Sticker.TYPE_EMOJI,
+            stickerTabBtn to helium314.keyboard.latin.Sticker.TYPE_STICKER,
+            gifTabBtn to "gif", favTabBtn to "fav")
         refreshTabs = {
-            emojiTabBtn.setTextColor(if (panelTab == helium314.keyboard.latin.Sticker.TYPE_EMOJI) Color.WHITE else 0xFF9A9189.toInt())
-            stickerTabBtn.setTextColor(if (panelTab == helium314.keyboard.latin.Sticker.TYPE_STICKER) Color.WHITE else 0xFF9A9189.toInt())
+            tabBtns.forEach { (btn, tab) ->
+                btn.setTextColor(if (panelTab == tab) Color.WHITE else 0xFF9A9189.toInt())
+            }
         }
-        tabRow.addView(emojiTabBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        tabRow.addView(stickerTabBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tabBtns.forEach { (btn, _) ->
+            tabRow.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
         refreshTabs()
+        gifChips()
         rebuild("")
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { rebuild(s?.toString() ?: "") }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                if (panelTab != "gif") rebuild(s?.toString() ?: "")
+            }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
+        search.setOnEditorActionListener { _, actionId, _ ->
+            if (panelTab == "gif" && (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE)) {
+                val q = search.text?.toString()?.trim() ?: ""
+                if (q.isNotEmpty()) {
+                    status.text = "Searching \"$q\"…"
+                    Thread {
+                        val (items, notes) = helium314.keyboard.latin.GifStore.search(context, q)
+                        post {
+                            status.text = notes.joinToString(" ").ifEmpty {
+                                "${items.size} results · tap send, long-press ★" }
+                            gifGrid(items, "No GIFs for \"$q\".")
+                        }
+                    }.start()
+                }
+                true
+            } else false
+        }
         val popup = PopupWindow(root, (width - 16.dpToPx(resources)).coerceAtLeast(240.dpToPx(resources)),
             LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
@@ -392,6 +724,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         stickerPopup = popup
         popup.showAsDropDown(this, 8.dpToPx(resources), 2.dpToPx(resources))
     }
+
 
     fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {
         clear()

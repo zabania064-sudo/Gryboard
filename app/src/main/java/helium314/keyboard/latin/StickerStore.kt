@@ -27,6 +27,7 @@ data class Sticker(
     val fileName: String,
     val mime: String,
     val type: String = TYPE_STICKER, // v0.2.8: "emoji" (small inline) vs "sticker" (large)
+    val favorite: Boolean = false, // v0.3.0 star/pin
 ) {
     val isEmoji get() = type == TYPE_EMOJI
     companion object { const val TYPE_EMOJI = "emoji"; const val TYPE_STICKER = "sticker" }
@@ -54,7 +55,8 @@ object StickerStore {
                 Sticker(
                     o.optString("id"), o.optString("pack", "My stickers"),
                     o.optString("shortcode"), o.optString("file"), o.optString("mime", "image/png"),
-                    o.optString("type", Sticker.TYPE_STICKER).takeIf { it == Sticker.TYPE_EMOJI } ?: Sticker.TYPE_STICKER
+                    o.optString("type", Sticker.TYPE_STICKER).takeIf { it == Sticker.TYPE_EMOJI } ?: Sticker.TYPE_STICKER,
+                    o.optBoolean("fav")
                 ).takeIf { it.id.isNotEmpty() && it.file(context).exists() }
             }
         } catch (e: Exception) { emptyList() }
@@ -65,7 +67,7 @@ object StickerStore {
         val arr = JSONArray()
         stickers.forEach {
             arr.put(JSONObject().put("id", it.id).put("pack", it.pack)
-                .put("shortcode", it.shortcode).put("file", it.fileName).put("mime", it.mime).put("type", it.type))
+                .put("shortcode", it.shortcode).put("file", it.fileName).put("mime", it.mime).put("type", it.type).put("fav", it.favorite))
         }
         indexFile(context).writeText(arr.toString())
     }
@@ -175,6 +177,13 @@ object StickerStore {
     fun delete(context: Context, sticker: Sticker): List<Sticker> {
         sticker.file(context).delete()
         val list = load(context).filter { it.id != sticker.id }
+        save(context, list)
+        return list
+    }
+
+    @Synchronized
+    fun setFavorite(context: Context, sticker: Sticker, fav: Boolean): List<Sticker> {
+        val list = load(context).map { if (it.id == sticker.id) it.copy(favorite = fav) else it }
         save(context, list)
         return list
     }
