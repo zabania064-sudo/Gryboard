@@ -301,13 +301,56 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
             setPadding(10.dpToPx(resources), 8.dpToPx(resources), 10.dpToPx(resources), 8.dpToPx(resources))
         }
-        val search = android.widget.EditText(context).apply {
-            hint = "Search :shortcode: or pack"
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF9A9189.toInt())
+        // v0.3.1: search box is a DISPLAY, not an EditText. An EditText in
+        // the IME's own popup never gets an input connection from itself,
+        // so no keyboard came up (Grimm). Tapping it enters internal
+        // search mode: panel floats above the strip, the letter keyboard
+        // stays fully visible, and LatinIME routes keys to the query via
+        // PanelSearch instead of the host app.
+        var queryText = ""
+        var hintText = "Search :shortcode: or pack"
+        var searchMode = false
+        val backBtn = TextView(context).apply {
+            text = "\u2190"; textSize = 18f; setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            visibility = GONE
+            contentDescription = "Back to panel"
+        }
+        val search = TextView(context).apply {
+            text = hintText
+            setTextColor(0xFF9A9189.toInt())
             textSize = 14f
             isSingleLine = true
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(8.dpToPx(resources), 10.dpToPx(resources), 8.dpToPx(resources), 10.dpToPx(resources))
+            background = GradientDrawable().apply {
+                cornerRadius = 10.dpToPx(resources).toFloat(); setColor(0xFF2A2521.toInt())
+            }
+            contentDescription = "Search"
+        }
+        val clearBtn = TextView(context).apply {
+            text = "\u2715"; textSize = 14f; setTextColor(0xFF9A9189.toInt())
+            gravity = android.view.Gravity.CENTER
+            visibility = GONE
+            contentDescription = "Clear search"
+        }
+        val searchRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(backBtn, LinearLayout.LayoutParams(40.dpToPx(resources), 44.dpToPx(resources)))
+            addView(search, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(clearBtn, LinearLayout.LayoutParams(36.dpToPx(resources), 44.dpToPx(resources)))
+        }
+        fun refreshSearchBox() {
+            if (queryText.isEmpty()) {
+                search.text = hintText
+                search.setTextColor(0xFF9A9189.toInt())
+            } else {
+                search.text = queryText + if (searchMode) "\u258f" else ""
+                search.setTextColor(Color.WHITE)
+            }
+            clearBtn.visibility = if (queryText.isEmpty()) GONE else VISIBLE
+            backBtn.visibility = if (searchMode) VISIBLE else GONE
         }
         // tab: emoji | sticker | gif | fav
         var panelTab = initialTab
@@ -320,7 +363,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             setPadding(4.dpToPx(resources), 2.dpToPx(resources), 4.dpToPx(resources), 2.dpToPx(resources))
         }
         root.addView(tabRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(search, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(searchRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(chipScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val gridScroll = android.widget.ScrollView(context)
@@ -361,7 +404,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                             val nowFav = !sticker.favorite
                             helium314.keyboard.latin.StickerStore.setFavorite(context, sticker, nowFav)
                             toast(if (nowFav) "★ :${sticker.shortcode}: favorited" else ":${sticker.shortcode}: unfavorited")
-                            rebuildFn(search.text?.toString() ?: "")
+                            rebuildFn(queryText)
                             true
                         }
                     }
@@ -439,7 +482,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                                 }
                                 post {
                                     toast(if (nowFav) "★ GIF favorited" else "GIF unfavorited")
-                                    rebuildFn(search.text?.toString() ?: "")
+                                    rebuildFn(queryText)
                                 }
                             }.start()
                             true
@@ -600,7 +643,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             chipScroll.visibility = if (panelTab == "gif" || panelTab == "default") VISIBLE else GONE
             when (panelTab) {
                 "gif" -> {
-                    search.hint = "Search GIFs, enter to search"
+                    hintText = "Search GIFs, enter to search"
                     if (query.isBlank()) {
                         status.text = "Tap a reaction, Recent, or Local. Long-press = ★"
                         gifGrid(helium314.keyboard.latin.GifStore.history(context).ifEmpty {
@@ -610,7 +653,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                     // non-blank query searches on IME enter only, not per keystroke
                 }
                 "default" -> {
-                    search.hint = "Search emoji by name, e.g. fire, cat, laugh"
+                    hintText = "Search emoji by name, e.g. fire, cat, laugh"
                     emojiChips()
                     if (query.isBlank()) {
                         status.text = "All Unicode emoji · search, category, or Recent · long-press = skin tones"
@@ -624,7 +667,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                     }
                 }
                 "fav" -> {
-                    search.hint = "Search favorites"
+                    hintText = "Search favorites"
                     status.text = "★ favorites · long-press to unstar"
                     val q = query.trim().trim(':').lowercase()
                     val favStickers = all.filter { it.favorite &&
@@ -649,7 +692,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                     }
                 }
                 else -> {
-                    search.hint = "Search :shortcode: or pack"
+                    hintText = "Search :shortcode: or pack"
                     status.text = "Long-press = ★ favorite"
                     val items = helium314.keyboard.latin.StickerStore.search(
                         all.filter { it.type == panelTab }, query)
@@ -664,11 +707,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
         }
 
+        // (refreshSearchBox called by callers after rebuild)
         lateinit var refreshTabs: () -> Unit
         fun tabButton(label: String, tab: String) = TextView(context).apply {
             text = label; textSize = 14f; gravity = android.view.Gravity.CENTER
             setPadding(6.dpToPx(resources), 8.dpToPx(resources), 6.dpToPx(resources), 8.dpToPx(resources))
-            setOnClickListener { panelTab = tab; refreshTabs(); rebuild(search.text?.toString() ?: "") }
+            setOnClickListener { panelTab = tab; refreshTabs(); rebuild(queryText); refreshSearchBox() }
         }
         val defaultTabBtn = tabButton("☺", "default")
         val emojiTabBtn = tabButton("Emoji", helium314.keyboard.latin.Sticker.TYPE_EMOJI)
@@ -690,38 +734,113 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         refreshTabs()
         gifChips()
         rebuild("")
-        search.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
-                if (panelTab != "gif") rebuild(s?.toString() ?: "")
+        // ---- internal search mode (v0.3.1) ----
+        val popupWidth = (width - 16.dpToPx(resources)).coerceAtLeast(240.dpToPx(resources))
+        var panelPopup: PopupWindow? = null
+        fun positionPopup() {
+            val popup = panelPopup ?: return
+            if (!popup.isShowing) return
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            val h = root.measuredHeight
+            if (searchMode) {
+                // float above the strip so the whole letter keyboard shows
+                popup.update(this, 8.dpToPx(resources), -(h + height + 2.dpToPx(resources)), popupWidth, h)
+            } else {
+                popup.update(this, 8.dpToPx(resources), 2.dpToPx(resources), popupWidth, h)
             }
-            override fun afterTextChanged(s: android.text.Editable?) {}
-        })
-        search.setOnEditorActionListener { _, actionId, _ ->
-            if (panelTab == "gif" && (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
-                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE)) {
-                val q = search.text?.toString()?.trim() ?: ""
-                if (q.isNotEmpty()) {
-                    status.text = "Searching \"$q\"…"
-                    Thread {
-                        val (items, notes) = helium314.keyboard.latin.GifStore.search(context, q)
-                        post {
-                            status.text = notes.joinToString(" ").ifEmpty {
-                                "${items.size} results · tap send, long-press ★" }
-                            gifGrid(items, "No GIFs for \"$q\".")
-                        }
-                    }.start()
-                }
-                true
-            } else false
         }
-        val popup = PopupWindow(root, (width - 16.dpToPx(resources)).coerceAtLeast(240.dpToPx(resources)),
-            LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+        fun setGridHeight(dp: Int) {
+            gridScroll.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp.dpToPx(resources))
+            root.requestLayout()
+            root.post { positionPopup() }
+        }
+        fun submitGifSearch() {
+            val q = queryText.trim()
+            if (q.isEmpty()) return
+            status.text = "Searching \"$q\"\u2026"
+            Thread {
+                val (items, notes) = helium314.keyboard.latin.GifStore.search(context, q)
+                post {
+                    status.text = notes.joinToString(" ").ifEmpty {
+                        "${items.size} results \u00b7 tap send, long-press \u2605" }
+                    gifGrid(items, "No GIFs for \"$q\".")
+                    root.post { positionPopup() }
+                }
+            }.start()
+        }
+        fun onQueryChanged() {
+            refreshSearchBox()
+            if (panelTab != "gif") rebuild(queryText) else if (queryText.isBlank()) rebuild("")
+            refreshSearchBox()
+            root.post { positionPopup() }
+        }
+        fun exitSearchMode() {
+            if (!searchMode) return
+            searchMode = false
+            helium314.keyboard.latin.PanelSearch.clear()
+            panelPopup?.isOutsideTouchable = true
+            refreshSearchBox()
+            setGridHeight(220)
+        }
+        fun enterSearchMode() {
+            if (searchMode) return
+            searchMode = true
+            panelPopup?.isOutsideTouchable = false // key taps must not dismiss panel
+            // make sure the letter keyboard is what shows
+            listener.onCodeInput(KeyCode.ALPHA, Constants.SUGGESTION_STRIP_COORDINATE,
+                Constants.SUGGESTION_STRIP_COORDINATE, false)
+            helium314.keyboard.latin.PanelSearch.handler = { codePoint, keyCode, text ->
+                when {
+                    keyCode == KeyCode.DELETE -> {
+                        if (queryText.isNotEmpty()) {
+                            queryText = queryText.dropLast(1); onQueryChanged()
+                        }
+                        true
+                    }
+                    keyCode == KeyCode.DELETE_WORD -> {
+                        queryText = queryText.trimEnd().substringBeforeLast(' ', "")
+                        onQueryChanged(); true
+                    }
+                    keyCode == KeyCode.ESCAPE || keyCode == KeyCode.BACK -> {
+                        exitSearchMode(); true
+                    }
+                    codePoint == '\n'.code || codePoint == '\r'.code -> {
+                        if (panelTab == "gif") submitGifSearch() else exitSearchMode()
+                        true
+                    }
+                    text != null -> { queryText += text; onQueryChanged(); true }
+                    codePoint >= 32 -> {
+                        queryText += String(Character.toChars(codePoint))
+                        onQueryChanged(); true
+                    }
+                    else -> false // shift / symbol / alpha layout keys: normal path
+                }
+            }
+            refreshSearchBox()
+            status.text = "Type to search \u00b7 \u2190 back to panel" +
+                if (panelTab == "gif") " \u00b7 enter searches GIFs" else ""
+            setGridHeight(150)
+        }
+        search.setOnClickListener { enterSearchMode() }
+        backBtn.setOnClickListener { exitSearchMode() }
+        clearBtn.setOnClickListener { queryText = ""; onQueryChanged() }
+        search.setOnLongClickListener { queryText = ""; onQueryChanged(); true }
+        val popup = PopupWindow(root, popupWidth,
+            LinearLayout.LayoutParams.WRAP_CONTENT, false).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = 8.dpToPx(resources).toFloat()
+            setOnDismissListener {
+                helium314.keyboard.latin.PanelSearch.clear()
+                if (stickerPopup === this) stickerPopup = null
+            }
         }
+        panelPopup = popup
         stickerPopup = popup
+        refreshSearchBox()
         popup.showAsDropDown(this, 8.dpToPx(resources), 2.dpToPx(resources))
     }
 
